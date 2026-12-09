@@ -1,4 +1,3 @@
-
 name: Build Android APK
 
 on:
@@ -41,14 +40,17 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Build Debug APK
+      - name: Build and Sign Release APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
+          keytool -genkey -v -keystore release.keystore -alias cdbpro -keyalg RSA -keysize 2048 -validity 10000 -storepass cdbpro123 -keypass cdbpro123 -dname "CN=CDBPRO, OU=Dev, O=CDBPRO, L=Tunis, S=Tunis, C=TN"
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/zipalign -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/CDBPRO-release-aligned.apk
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks release.keystore --ks-pass pass:cdbpro123 --key-pass pass:cdbpro123 --out app/build/outputs/apk/release/CDBPRO-Release.apk app/build/outputs/apk/release/CDBPRO-release-aligned.apk
 
-      - name: Upload APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: CDBPRO-Offline-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: CDBPRO-Release-APK
+          path: android/app/build/outputs/apk/release/CDBPRO-Release.apk
