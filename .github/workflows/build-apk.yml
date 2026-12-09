@@ -32,7 +32,7 @@ jobs:
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           cat << 'EOF' > capacitor.config.json
           {
-            "appId": "app.vercel.app_666_bay_two.twa",
+            "appId": "com.tarekbahri.cdbpro",
             "appName": "CDBPRO",
             "webDir": "dist"
           }
