@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
+  Download,
   FileText,
   Globe,
   Landmark,
   Music2,
   Palette,
   Play,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Usb,
@@ -14,6 +16,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useI18n } from '../i18n/I18nContext';
 import { SUPPORTED_LANGUAGES } from '../i18n/translations';
 import { APP_THEMES, type AppThemeId } from '../theme/appTheme';
@@ -27,6 +30,7 @@ import {
   type ArenaFloorId,
   type ArenaSkyMoodId,
 } from '../types/stage';
+import { PrivacyPolicyModal } from './PrivacyPolicyModal';
 
 export type AppSettingsTab = 'general' | 'audio' | 'guide';
 
@@ -57,6 +61,7 @@ interface AppSettingsDrawerProps {
   onChangeGraphicsQuality?: (tier: GraphicsQualityTier) => void;
   onOpenStagePlot?: () => void;
   onOpenMidi?: () => void;
+  supportEmail?: string;
 }
 
 export const AppSettingsDrawer: React.FC<AppSettingsDrawerProps> = ({
@@ -86,13 +91,18 @@ export const AppSettingsDrawer: React.FC<AppSettingsDrawerProps> = ({
   onChangeGraphicsQuality,
   onOpenStagePlot,
   onOpenMidi,
+  supportEmail,
 }) => {
   const { language, setLanguage, t } = useI18n();
+  const { isInstallable, isInstalled, install } = usePWAInstall();
   const [activeTab, setActiveTab] = useState<AppSettingsTab>(initialTab);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
 
   useEffect(() => {
     if (open) {
       setActiveTab(initialTab);
+    } else {
+      setPrivacyOpen(false);
     }
   }, [open, initialTab]);
 
@@ -434,9 +444,48 @@ export const AppSettingsDrawer: React.FC<AppSettingsDrawerProps> = ({
                 </div>
               )}
 
-              <p className="text-[11px] text-slate-400 pt-2 border-t border-white/10">
-                {t.defaultStartupHint}
-              </p>
+              <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-slate-400">
+                  {t.defaultStartupHint}
+                </p>
+                <div className="flex items-center gap-2">
+                  {!isInstalled && isInstallable && (
+                    <button
+                      type="button"
+                      onClick={() => void install()}
+                      className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3 h-3 shrink-0" />
+                      <span>
+                        {language === 'ar'
+                          ? 'تثبيت التطبيق'
+                          : language === 'fr'
+                          ? 'Installer'
+                          : language === 'de'
+                          ? 'Installieren'
+                          : 'Install App'}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="settings-privacy-btn"
+                    onClick={() => setPrivacyOpen(true)}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#101520] hover:bg-white/10 border border-white/12 text-slate-200 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-3 h-3 text-cyan-300 shrink-0" />
+                    <span>
+                      {language === 'ar'
+                        ? 'سياسة الخصوصية'
+                        : language === 'fr'
+                        ? 'Confidentialité'
+                        : language === 'de'
+                        ? 'Datenschutz'
+                        : 'Privacy Policy'}
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -615,6 +664,13 @@ export const AppSettingsDrawer: React.FC<AppSettingsDrawerProps> = ({
           )}
         </div>
       </aside>
+
+      <PrivacyPolicyModal
+        open={privacyOpen}
+        onClose={() => setPrivacyOpen(false)}
+        appTheme={appTheme}
+        supportEmail={supportEmail}
+      />
     </div>
   );
 };

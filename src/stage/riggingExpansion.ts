@@ -3,6 +3,7 @@ import type { RiggingHardwareId, VoxelBlock } from '../types/stage';
 import type { VoxelBlockInstance } from './fixtureBuilders';
 import {
   attachTouringSideHandles,
+  computeSolidLocalBoxAccurate,
   SHARED_ANODIZED_BLACK_MAT,
   SHARED_BRASS_MAT,
   SHARED_BRUSHED_ALU_MAT,
@@ -431,7 +432,7 @@ export function buildRiggingHardwareInstance(
       addPart(root, new THREE.BoxGeometry(1.06, 0.065, 0.34), RUBBER_MAT, disposables, 0, 0.033, 0);
       // Sloped side tread ramps
       for (const sz of [-0.23, 0.23]) {
-        addPart(root, new THREE.BoxGeometry(1.06, 0.048, 0.19), RUBBER_MAT, disposables, 0, 0.024, sz, sz < 0 ? 0.22 : -0.22, 0, 0);
+        addPart(root, new THREE.BoxGeometry(1.06, 0.044, 0.19), RUBBER_MAT, disposables, 0, 0.044, sz, sz < 0 ? 0.22 : -0.22, 0, 0);
       }
       // Safety-yellow hinged lid with raised traction diamond ribs
       addPart(root, new THREE.BoxGeometry(1.04, 0.026, 0.32), SAFETY_YELLOW_MAT, disposables, 0, 0.078, 0);
@@ -595,6 +596,8 @@ export function buildRiggingHardwareInstance(
       break;
     }
   }
+
+  root.userData.localSolidBox = computeSolidLocalBoxAccurate(root);
 
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const hitBox = new THREE.Mesh(SHARED_UNIT_BOX_GEO, hitMat);

@@ -1362,6 +1362,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       placeRot: [number, number, number];
       snapLocked: boolean;
     } => {
+      computePreviewBounds();
       const pitchRot = getPitchFlipAngles(buildPitchFlipRef.current);
       const defaultRot: [number, number, number] = [
         pitchRot.rotX,
@@ -2095,7 +2096,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     let awakeUntilMs = performance.now() + deviceProfile.idleSleepDelayMs;
     let loopRunning = false;
     let disposed = false;
-    const clock = new THREE.Clock();
+    const timer = new THREE.Timer();
+    timer.connect(document);
     let showTime = 0;
     let cinemaWasActive = false;
     let cinemaTime = 0;
@@ -2202,7 +2204,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         }
       }
 
-      const delta = Math.min(0.05, clock.getDelta());
+      timer.update();
+      const delta = Math.min(0.05, timer.getDelta());
       const cState = liveConsolePropRef.current?.current ?? consoleRef.current;
 
       // Remove previous frame's bass shake offset before updating camera/OrbitControls so zero drift occurs
@@ -2998,9 +3001,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           cState.manualBlinderHold ||
           ((blinderCount > 0 || hybridStrobeCount > 0) && cState.manualStrobeHold);
         const blinderIntensity = hasBlinderWash
-          ? 16.0 * effectiveConsoleState.masterDimmer * strobeGate * fakeoutScale
+          ? 22.0 * effectiveConsoleState.masterDimmer * strobeGate * fakeoutScale
           : blinderCount > 0
-          ? 1.8 * effectiveConsoleState.masterDimmer * fakeoutScale
+          ? 2.8 * effectiveConsoleState.masterDimmer * fakeoutScale
           : 0;
         const baseCrowdWash =
           (ledSpill + moverSpill) * effectiveConsoleState.masterDimmer * strobeGate * fakeoutScale;
@@ -3179,7 +3182,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       if (bloomPass && useBloom) {
         const strobeGate = cState.manualStrobeHold ? (Math.sin(wallNow * 44) > 0 ? 0.22 : 0) : 0;
-        const blinderBoost = cState.manualBlinderHold ? 0.18 : 0;
+        const blinderBoost = cState.manualBlinderHold ? 0.24 : 0;
         const overdriveBoost = cState.laserOverdriveHold ? 0.22 : 0;
         const flameBloom =
           cState.flamesBurst || cState.flameCannonHold
@@ -3280,7 +3283,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     const startLoop = () => {
       if (disposed || loopRunning || pausedRef.current) return;
-      clock.getDelta();
+      timer.update();
+      timer.getDelta();
       prevPerfMs = performance.now();
       if (isSoftwareGl) {
         tick();
@@ -3297,6 +3301,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       cancelAnimationFrame(frameId);
       cancelAnimationFrame(hoverRafId);
       clearTimeout(frameId);
+      timer.dispose();
       if (idleWakeTimerId) {
         clearTimeout(idleWakeTimerId);
       }

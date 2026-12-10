@@ -2,35 +2,11 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(({mode}) => {
-  const env = loadEnv(mode, process.cwd(), '');
-  const nextPublicSupabaseUrl =
-    env.NEXT_PUBLIC_SUPABASE_URL ||
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    env.SUPABASE_URL ||
-    process.env.SUPABASE_URL ||
-    '';
-  const nextPublicSupabaseAnonKey =
-    env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
-    env.SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    env.SUPABASE_PUBLISHABLE_KEY ||
-    process.env.SUPABASE_PUBLISHABLE_KEY ||
-    '';
-
+export default defineConfig(() => {
   return {
-    define: {
-      'process.env.NEXT_PUBLIC_SUPABASE_URL': JSON.stringify(nextPublicSupabaseUrl),
-      'process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY': JSON.stringify(nextPublicSupabaseAnonKey),
-    },
     plugins: [
       react(),
       tailwindcss(),
@@ -44,6 +20,14 @@ export default defineConfig(({mode}) => {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,json}'],
+          globIgnores: [
+            '**/promo-kit/**',
+            '**/screenshots/**',
+            '**/song/**',
+            '**/assets/aistudio/**',
+            '**/*.test.*',
+            'concert-stage-visualizer.html',
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -80,17 +64,20 @@ export default defineConfig(({mode}) => {
           type: 'module',
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Strip non-runtime promo-kit archive from dist/ (~19MB saved for APK/static deploys)
+      // and copy src/assets into dist/ so root-relative URLs still resolve.
       {
-        name: 'copy-unbundled-src-assets',
+        name: 'optimize-dist-assets',
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) {
             return;
           }
           const distDir = path.resolve(import.meta.dirname, 'dist');
+          const distPromoKit = path.resolve(distDir, 'promo-kit');
+          if (fs.existsSync(distPromoKit)) {
+            fs.rmSync(distPromoKit, {recursive: true, force: true});
+          }
           const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
@@ -99,6 +86,32 @@ export default defineConfig(({mode}) => {
         },
       },
     ],
+    build: {
+      chunkSizeWarningLimit: 1200,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-three',
+                test: /node_modules[\\/]three/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-jszip',
+                test: /node_modules[\\/]jszip/,
+                priority: 15,
+              },
+              {
+                name: 'vendor-peer',
+                test: /node_modules[\\/]peerjs/,
+                priority: 15,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

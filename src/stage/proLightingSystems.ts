@@ -103,9 +103,14 @@ function getLightingFixtureActive(data: VoxelBlock, cs: ConsoleState): {
   const strobeGate = cs.manualStrobeHold ? (Math.sin(wallNow * 44) > 0 ? 1.35 : 0.04) : 1.0;
   const blinderBoost = cs.manualBlinderHold ? 1.35 : 1.0;
   const chopGate = cs.chopShutter ? (Math.sin(wallNow * 22) > -0.1 ? 1.0 : 0.08) : 1.0;
+  const ledBright = THREE.MathUtils.clamp(
+    (cal.ledBrightness ?? 1.0) * (cs.ledBrightness ?? 1.0),
+    0.1,
+    2.4
+  );
   return {
     active,
-    dim: cs.masterDimmer * strobeGate * blinderBoost * chopGate,
+    dim: cs.masterDimmer * strobeGate * blinderBoost * chopGate * ledBright,
     strobeGate,
     cal,
   };
@@ -423,30 +428,50 @@ export function buildPixelBarFixture(
       const madrixBoost = cs.madrixActive ? 1.45 : 1.0;
       const phaseBase = time * speed * madrixBoost + idx * 0.55;
 
-      // Motorized Tilt Motion
+      // Motorized / Aim Tilt & Pan Motion
+      const panSign = cal.invertPan ? -1 : 1;
+      const tiltSign = cal.invertTilt ? -1 : 1;
       if (spec.hasTilt) {
         if (spec.continuousSpin) {
           const spin = cs.manualTiltHold
-            ? (cs.manualTiltHeight - 0.5) * Math.PI + cal.tiltOffset
-            : phaseBase * 0.9 + cal.tiltOffset;
+            ? ((cs.manualTiltHeight - 0.5) * Math.PI + cal.tiltOffset) * tiltSign
+            : (phaseBase * 0.9 + cal.tiltOffset) * tiltSign;
           tiltGroup.rotation.x = spin;
         } else {
           const sweep = !cs.manualTiltHold && cs.verticalSweep ? Math.sin(phaseBase * 0.85) * 0.55 : 0;
           const aim =
-            (cs.manualTiltHeight - 0.5) * 1.1 - cs.moverTiltOffset * 0.85 + cal.tiltOffset * 0.9;
-          tiltGroup.rotation.x = THREE.MathUtils.clamp(aim + sweep, -1.45, 1.45);
+            ((cs.manualTiltHeight - 0.5) * 1.1 - cs.moverTiltOffset * 0.85 + cal.tiltOffset * 0.9) *
+            tiltSign;
+          tiltGroup.rotation.x = THREE.MathUtils.clamp(aim + sweep * tiltSign, -1.45, 1.45);
         }
         const pan =
-          (cs.horizontalPanScan ? Math.sin(phaseBase * 0.65) * 0.25 : 0) +
-          cs.moverPanOffset * 0.35 +
-          cal.panOffset * 0.45;
+          ((cs.horizontalPanScan ? Math.sin(phaseBase * 0.65) * 0.25 : 0) +
+            cs.moverPanOffset * 0.35 +
+            cal.panOffset * 0.45) *
+          panSign;
         tiltGroup.rotation.y = pan * cal.scanSafetyMaxPan;
+      } else {
+        tiltGroup.rotation.y = THREE.MathUtils.clamp(
+          (cs.moverPanOffset * 0.35 + cal.panOffset * 0.55) * panSign,
+          -0.65,
+          0.65
+        );
+        tiltGroup.rotation.x = THREE.MathUtils.clamp(
+          (cs.moverTiltOffset * 0.35 - cal.tiltOffset * 0.55) * tiltSign,
+          -0.55,
+          0.55
+        );
       }
 
       // Pixel Chase / Mapping Pattern
       const chaseMode = cs.movementPreset;
       const spreadMul = 0.25 + (cs.beamSpread ?? 0.5) * 1.1;
       const thickness = THREE.MathUtils.clamp(cs.beamZoom * cal.beamThickness, 0.45, 2.5);
+      flare.scale.set(
+        spec.width * 1.15 * Math.sqrt(thickness),
+        (spec.isStrikeArray ? 0.95 : 0.42) * Math.sqrt(thickness),
+        1
+      );
 
       if (beamInst && beamMat && beamColorArr && beamIntArr && beamColorAttr && beamIntAttr) {
         beamInst.visible = true;
@@ -791,17 +816,25 @@ export function buildHybridStrobeFixture(
       const madrixBoost = cs.madrixActive ? 1.45 : 1.0;
       const phaseBase = time * speed * madrixBoost + idx * 0.45;
 
-      // Tilt movement
+      // Tilt & Pan calibration
+      const tiltSign = cal.invertTilt ? -1 : 1;
+      const panSign = cal.invertPan ? -1 : 1;
       if (spec.continuousSpin) {
-        tiltHead.rotation.x = cs.manualTiltHold
+        tiltHead.rotation.x = (cs.manualTiltHold
           ? (cs.manualTiltHeight - 0.5) * Math.PI + cal.tiltOffset
-          : phaseBase * 1.1 + cal.tiltOffset;
+          : phaseBase * 1.1 + cal.tiltOffset) * tiltSign;
       } else {
         const sweep = !cs.manualTiltHold && cs.verticalSweep ? Math.sin(phaseBase * 0.9) * 0.5 : 0;
         const aim =
-          (cs.manualTiltHeight - 0.5) * 0.95 - cs.moverTiltOffset * 0.75 + cal.tiltOffset * 0.85;
-        tiltHead.rotation.x = THREE.MathUtils.clamp(aim + sweep, -1.25, 1.25);
+          ((cs.manualTiltHeight - 0.5) * 0.95 - cs.moverTiltOffset * 0.75 + cal.tiltOffset * 0.85) *
+          tiltSign;
+        tiltHead.rotation.x = THREE.MathUtils.clamp(aim + sweep * tiltSign, -1.25, 1.25);
       }
+      tiltHead.rotation.y = THREE.MathUtils.clamp(
+        (cs.moverPanOffset * 0.3 + cal.panOffset * 0.45) * panSign,
+        -0.45,
+        0.45
+      );
 
       // Strobe / Blinder burst on center xenon strip
       const strobeFlash = cs.manualStrobeHold
@@ -819,7 +852,13 @@ export function buildHybridStrobeFixture(
         tubeMat.color.copy(tubeCol).multiplyScalar(Math.min(2.6, dim * strobeFlash));
       }
 
+      const thickness = THREE.MathUtils.clamp(cs.beamZoom * cal.beamThickness, 0.45, 2.5);
       flare.visible = dim > 0.05;
+      flare.scale.set(
+        spec.width * 1.45 * Math.sqrt(thickness),
+        spec.height * 1.65 * Math.sqrt(thickness),
+        1
+      );
       if (cs.manualStrobeHold || cs.manualBlinderHold) {
         flareMat.color.copy(cs.manualBlinderHold ? _colWarm : _colWhite);
         flareMat.opacity = Math.min(0.85, strobeFlash * dim * 0.42);
@@ -834,7 +873,6 @@ export function buildHybridStrobeFixture(
         beamMat.uniforms.uOverdrive.value = cs.manualBlinderHold || cs.manualStrobeHold ? 0.9 : 0;
       }
 
-      const thickness = THREE.MathUtils.clamp(cs.beamZoom * cal.beamThickness, 0.45, 2.5);
       const spreadMul = 0.25 + (cs.beamSpread ?? 0.5) * 1.1;
 
       for (let i = 0; i < cells; i++) {
@@ -1080,11 +1118,14 @@ export function buildKineticSystemFixture(
     update(time, _d, cs, audio, lightPrimary, lightSecondary, idx) {
       const { active, dim, cal } = getLightingFixtureActive(data, cs);
       const speed = 0.6 + cs.movementSpeed * 2.8;
-      const baseDepth = 0.8 + (1 - cs.manualTiltHeight) * 2.1 + cal.tiltOffset * 0.7;
+      const tiltSign = cal.invertTilt ? -1 : 1;
+      const panSign = cal.invertPan ? -1 : 1;
+      const baseDepth = 0.8 + (1 - cs.manualTiltHeight) * 2.1 + cal.tiltOffset * 0.7 * tiltSign;
+      const orbSizeScale = THREE.MathUtils.clamp(cal.beamThickness ?? 1.0, 0.45, 2.2);
 
       for (let i = 0; i < DROPS; i++) {
         const u = i / (DROPS - 1);
-        const xOff = (u - 0.5) * 0.96;
+        const xOff = (u - 0.5) * 0.96 + cal.panOffset * 0.22 * panSign;
         const wave = Math.sin(time * speed + u * Math.PI * 2 + idx * 0.6) * 0.75;
         const dropLen = THREE.MathUtils.clamp(baseDepth + wave, 0.35, 3.6);
 
@@ -1111,10 +1152,11 @@ export function buildKineticSystemFixture(
           } else {
             _colA.copy(i % 2 === 0 ? lightPrimary : lightSecondary);
           }
-          const bri = Math.min(2.1, dim * (0.95 + audio.bass * 0.5));
+          const bri = Math.min(2.4, dim * (0.95 + audio.bass * 0.5));
           _colB.copy(_colA).multiplyScalar(bri);
           sphereInst.setColorAt(i, _colB);
           glowSprites[i].position.set(xOff, orbY, 0);
+          glowSprites[i].scale.setScalar(0.58 * orbSizeScale);
           glowSprites[i].visible = true;
           glowMats[i].color.copy(_colA);
           glowMats[i].opacity = Math.min(0.68, dim * 0.42);
@@ -1519,13 +1561,15 @@ export function buildKineticTrussTri(
     update(time, _d, cs, audio, lightPrimary, lightSecondary, idx) {
       const { active, dim, cal } = getLightingFixtureActive(data, cs);
       const speed = 0.65 + cs.movementSpeed * 2.4;
-      const baseDepth = 1.0 + (1 - cs.manualTiltHeight) * 2.1 + cal.tiltOffset * 0.7;
+      const tiltSign = cal.invertTilt ? -1 : 1;
+      const panSign = cal.invertPan ? -1 : 1;
+      const baseDepth = 1.0 + (1 - cs.manualTiltHeight) * 2.1 + cal.tiltOffset * 0.7 * tiltSign;
       const waveY = Math.sin(time * speed + idx * 0.8) * 0.48;
-      const tiltX = Math.sin(time * speed * 0.8 + idx) * 0.28 + cal.tiltOffset * 0.35;
-      const tiltZ = Math.cos(time * speed * 0.65 + idx * 1.3) * 0.28 + cal.panOffset * 0.35;
+      const tiltX = Math.sin(time * speed * 0.8 + idx) * 0.28 + cal.tiltOffset * 0.35 * tiltSign;
+      const tiltZ = Math.cos(time * speed * 0.65 + idx * 1.3) * 0.28 + cal.panOffset * 0.35 * panSign;
 
       triGroup.position.set(0, -THREE.MathUtils.clamp(baseDepth + waveY, 0.65, 3.6), 0);
-      triGroup.rotation.set(tiltX, Math.sin(time * 0.4 + idx) * 0.3, tiltZ);
+      triGroup.rotation.set(tiltX, Math.sin(time * 0.4 + idx) * 0.3 * panSign, tiltZ);
       triGroup.updateMatrix();
 
       // Connect 3 tension cables cleanly to the 3 pitching corners

@@ -1545,7 +1545,12 @@ function buildMovingHead(
       beamCone.scale.set(zoom, 1, zoom);
 
       const prismShimmer = consoleState.prismGobo ? 1.16 : 1.0;
-      const finalDim = Math.max(0, dimmer * strobeMult);
+      const ledBright = THREE.MathUtils.clamp(
+        (cal.ledBrightness ?? 1.0) * (consoleState.ledBrightness ?? 1.0),
+        0.1,
+        2.4
+      );
+      const finalDim = Math.max(0, dimmer * strobeMult * ledBright);
 
       beamCone.visible = finalDim > 0.02;
       beamMat.uniforms.uColor.value.copy(_colorTmp);
@@ -1571,24 +1576,43 @@ function buildMovingHead(
   return inst;
 }
 
-// 15. Audience Blinder (4-cell warm tungsten parabolic array + C-clamp yoke)
-function buildBlinder(data: VoxelBlock): VoxelBlockInstance {
+// 15. Audience Blinder (4-cell warm tungsten parabolic array + articulated U-yoke & wash cone)
+function buildBlinder(data: VoxelBlock, glowTexture?: THREE.Texture): VoxelBlockInstance {
   const root = new THREE.Group();
   root.position.set(data.gx, data.gy, data.gz);
   root.rotation.order = 'YXZ';
   root.rotation.set(data.rotX ?? 0, data.rotY, data.rotZ ?? 0);
 
   const disposables: Array<{ dispose: () => void }> = [];
+  const isInvertedBuild =
+    Math.abs(data.rotZ ?? 0) > Math.PI * 0.6 || Math.abs(data.rotX ?? 0) > Math.PI * 0.6;
 
-  const frameGeo = createBeveledChassisGeometry(0.86, 0.86, 0.24, 0.015);
-  const frame = new THREE.Mesh(frameGeo, SHARED_POWDER_COAT_MAT);
-  frame.position.set(0, 0.5, 0);
+  // U-Yoke mounting crossbar & clamps: face overhead truss cleanly whether upright or inverted
   const yokeGeo = new THREE.BoxGeometry(0.92, 0.055, 0.1);
   const yoke = new THREE.Mesh(yokeGeo, SHARED_BRUSHED_ALU_MAT);
-  yoke.position.set(0, 0.96, 0);
-  root.add(frame, yoke);
-  attachRiggingClamps(root, [-0.26, 0.26], 0.99, 0, disposables, false);
-  attachRearNeutrikPanel(root, 0.42, 0.5, -0.124, disposables, 0.95);
+  const yokeY = isInvertedBuild ? 0.04 : 0.96;
+  yoke.position.set(0, yokeY, 0);
+  const yokeArmGeo = new THREE.BoxGeometry(0.036, 0.48, 0.085);
+  for (const sx of [-0.45, 0.45]) {
+    const arm = new THREE.Mesh(yokeArmGeo, SHARED_ANODIZED_BLACK_MAT);
+    arm.position.set(sx, (yokeY + 0.5) * 0.5, 0);
+    root.add(arm);
+  }
+  root.add(yoke);
+  attachRiggingClamps(root, [-0.26, 0.26], isInvertedBuild ? 0.005 : 0.99, 0, disposables, isInvertedBuild);
+
+  // Articulated pan + tilt pivots for per-fixture Pan/Tilt/Invert calibration
+  const panPivot = new THREE.Group();
+  panPivot.position.set(0, 0.5, 0);
+  root.add(panPivot);
+
+  const tiltPivot = new THREE.Group();
+  panPivot.add(tiltPivot);
+
+  const frameGeo = createBeveledChassisGeometry(0.84, 0.84, 0.24, 0.015);
+  const frame = new THREE.Mesh(frameGeo, SHARED_POWDER_COAT_MAT);
+  tiltPivot.add(frame);
+  attachRearNeutrikPanel(tiltPivot, 0.42, 0, -0.124, disposables, 0.95);
 
   const cellMat = new THREE.MeshStandardMaterial({
     color: 0x15120f,
@@ -1602,10 +1626,10 @@ function buildBlinder(data: VoxelBlock): VoxelBlockInstance {
   const bezelGeo = new THREE.TorusGeometry(0.148, 0.014, 8, 18);
   const cageGeo = new THREE.BoxGeometry(0.28, 0.006, 0.006);
   for (const [cx, cy] of [
-    [-0.2, 0.3],
-    [0.2, 0.3],
-    [-0.2, 0.7],
-    [0.2, 0.7],
+    [-0.2, -0.2],
+    [0.2, -0.2],
+    [-0.2, 0.2],
+    [0.2, 0.2],
   ]) {
     const dish = new THREE.Mesh(podGeo, SHARED_CHROME_REFLECTOR_MAT);
     dish.position.set(cx, cy, 0.108);
@@ -1618,16 +1642,66 @@ function buildBlinder(data: VoxelBlock): VoxelBlockInstance {
     const wireV = new THREE.Mesh(cageGeo, SHARED_STEEL_MAT);
     wireV.rotation.z = Math.PI / 2;
     wireV.position.set(cx, cy, 0.168);
-    root.add(dish, bulb, bezel, wireH, wireV);
+    tiltPivot.add(dish, bulb, bezel, wireH, wireV);
+  }
+
+  // Wide warm tungsten wash beam cone (excluded from solid bounds)
+  const washLen = 11.5;
+  const washConeGeo = new THREE.CylinderGeometry(0.32, 2.35, washLen, 16, 1, true);
+  washConeGeo.translate(0, -washLen / 2, 0);
+  washConeGeo.rotateX(-Math.PI / 2);
+  const washBeamMat = createLightweightBeamConeMaterial(false);
+  const washCone = new THREE.Mesh(washConeGeo, washBeamMat);
+  washCone.position.set(0, 0, 0.19);
+  washCone.frustumCulled = false;
+  washCone.visible = false;
+  washCone.userData.excludeFromBounds = true;
+  tiltPivot.add(washCone);
+
+  let flareMat: THREE.SpriteMaterial | null = null;
+  let flareSprite: THREE.Sprite | null = null;
+  if (glowTexture) {
+    flareMat = new THREE.SpriteMaterial({
+      map: glowTexture,
+      color: 0xffb347,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    flareSprite = new THREE.Sprite(flareMat);
+    flareSprite.position.set(0, 0, 0.24);
+    flareSprite.scale.set(1.45, 1.45, 1);
+    flareSprite.visible = false;
+    flareSprite.userData.excludeFromBounds = true;
+    tiltPivot.add(flareSprite);
+    disposables.push(flareMat);
   }
 
   root.userData.localSolidBox = new THREE.Box3(
-    new THREE.Vector3(-0.46, 0.07, -0.12),
-    new THREE.Vector3(0.46, 0.99, 0.16)
+    new THREE.Vector3(-0.46, 0.0, -0.145),
+    new THREE.Vector3(0.46, 1.04, 0.195)
   );
 
-  const { hitBox, highlightWire, hitMat, wireMat } = attachCustomHitbox(root, data.id, 1, 1, 1);
-  disposables.push(frameGeo, yokeGeo, cellMat, podGeo, bulbGeo, bezelGeo, cageGeo, hitMat, wireMat);
+  const { hitBox, highlightWire, hitMat, wireMat } = attachCustomHitbox(root, data.id, 1, 1.04, 1);
+  disposables.push(
+    frameGeo,
+    yokeGeo,
+    yokeArmGeo,
+    cellMat,
+    podGeo,
+    bulbGeo,
+    bezelGeo,
+    cageGeo,
+    washConeGeo,
+    washBeamMat,
+    hitMat,
+    wireMat
+  );
+
+  const _warmTungsten = new THREE.Color(0xffb347);
+  let curPan = 0;
+  let curTilt = 0;
 
   const inst: VoxelBlockInstance = {
     data,
@@ -1635,34 +1709,68 @@ function buildBlinder(data: VoxelBlock): VoxelBlockInstance {
     hitBox,
     highlightWire,
     boxW: 1,
-    boxH: 1,
+    boxH: 1.04,
     boxD: 1,
     setEraserHover(h) {
       highlightWire.visible = h;
     },
-    update(time, _d, consoleState, _audio, primaryColor, secondaryColor, index, totalOfType) {
+    update(time, delta, consoleState, audio, primaryColor, secondaryColor, index, totalOfType) {
       const cal = resolveEffectiveCalibration(inst.data, consoleState);
       const dmxOn = consoleState.dmxGroups ? consoleState.dmxGroups[cal.dmxGroup] !== false : true;
-      if (
-        !consoleState.masterPower ||
-        consoleState.momentaryBlackoutHold ||
-        consoleState.masterDimmer <= 0.01 ||
-        !dmxOn
-      ) {
+      const groupOn = consoleState.activeGroups ? consoleState.activeGroups.movingHeads !== false : true;
+      const isActive =
+        consoleState.masterPower &&
+        !consoleState.momentaryBlackoutHold &&
+        consoleState.masterDimmer > 0.01 &&
+        dmxOn &&
+        (groupOn || consoleState.manualBlinderHold);
+
+      if (!isActive) {
         cellMat.color.setHex(0x15120f);
         cellMat.emissive.setHex(0x000000);
         cellMat.emissiveIntensity = 0;
+        washCone.visible = false;
+        washBeamMat.uniforms.uIntensity.value = 0;
+        if (flareSprite) flareSprite.visible = false;
         return;
       }
 
+      const isInverted =
+        Math.abs(inst.data.rotZ ?? 0) > Math.PI * 0.6 ||
+        Math.abs(inst.data.rotX ?? 0) > Math.PI * 0.6;
+      const panSign = (isInverted ? -1 : 1) * (cal.invertPan ? -1 : 1);
+      const tiltSign = (isInverted ? -1 : 1) * (cal.invertTilt ? -1 : 1);
+      const targetPan = THREE.MathUtils.clamp(
+        (consoleState.moverPanOffset * 0.55 + cal.panOffset * 0.78) * panSign,
+        -0.75,
+        0.75
+      );
+      const targetTilt = THREE.MathUtils.clamp(
+        (consoleState.moverTiltOffset * 0.42 - cal.tiltOffset * 0.55) * tiltSign,
+        -0.55,
+        0.55
+      );
+      curPan = THREE.MathUtils.damp(curPan, targetPan, 12, delta);
+      curTilt = THREE.MathUtils.damp(curTilt, targetTilt, 12, delta);
+      panPivot.rotation.y = curPan;
+      tiltPivot.rotation.x = curTilt;
+
       const wallNow = performance.now() * 0.001;
-      let pulse = 0.08;
+      const ledBright = THREE.MathUtils.clamp(
+        (cal.ledBrightness ?? 1.0) * (consoleState.ledBrightness ?? 1.0),
+        0.1,
+        2.4
+      );
+      let pulse = 0.36 + (audio.kickHit ? 1.15 : audio.bass * 0.78);
       if (consoleState.manualStrobeHold) {
-        pulse = Math.sin(wallNow * 44 + index) > 0 ? 1.9 : 0.04;
-      } else if (consoleState.manualBlinderHold) {
-        pulse = 2.05;
+        pulse = Math.sin(wallNow * 44 + index) > 0 ? 2.25 : 0.04;
+      } else if (consoleState.chopShutter) {
+        pulse *= Math.sin(time * 9.5 + index * 0.85) > -0.1 ? 1.28 : 0.06;
       }
-      const lvl = pulse * consoleState.masterDimmer;
+      if (consoleState.manualBlinderHold) {
+        pulse = Math.max(pulse, 2.75);
+      }
+      const lvl = pulse * consoleState.masterDimmer * ledBright;
 
       const isLightChase = (consoleState.lightColorPalette ?? 'pure_white') === 'color_chase';
       if (isLightChase) {
@@ -1676,10 +1784,33 @@ function buildBlinder(data: VoxelBlock): VoxelBlockInstance {
       } else {
         _colorTmp.copy(index % 2 === 0 ? primaryColor : secondaryColor);
       }
+      if (consoleState.manualBlinderHold) {
+        _colorTmp.lerp(_warmTungsten, 0.72);
+      }
 
       cellMat.color.copy(_colorTmp);
       cellMat.emissive.copy(_colorTmp);
-      cellMat.emissiveIntensity = 2.9 * lvl;
+      cellMat.emissiveIntensity = Math.min(6.4, 3.6 * lvl);
+
+      const zoom = THREE.MathUtils.clamp(
+        (consoleState.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0),
+        0.35,
+        2.4
+      );
+      washCone.scale.set(zoom, zoom, 1);
+      washCone.visible = lvl > 0.16;
+      washBeamMat.uniforms.uColor.value.copy(_colorTmp);
+      washBeamMat.uniforms.uIntensity.value = Math.min(
+        0.92,
+        0.36 * lvl * (0.68 + (consoleState.hazeDensity ?? 0.42) * 0.55)
+      );
+
+      if (flareSprite && flareMat) {
+        flareSprite.visible = lvl > 0.14;
+        flareMat.color.copy(_colorTmp).lerp(_colorTmp2.setHex(0xffffff), 0.35);
+        flareMat.opacity = Math.min(0.94, lvl * 0.45);
+        flareSprite.scale.setScalar(1.35 + Math.min(1.5, zoom * 0.55));
+      }
     },
     dispose() {
       for (const d of disposables) d.dispose();
@@ -2485,7 +2616,7 @@ export function createVoxelBlockInstance(
     case 'gyro_orb_mover':
       return buildGyroOrbMover(data, glowTexture);
     case 'blinder':
-      return buildBlinder(data);
+      return buildBlinder(data, glowTexture);
     case 'cryo_jet':
       return buildCryoJet(data, glowTexture);
     case 'aurora_cryo_gantry':

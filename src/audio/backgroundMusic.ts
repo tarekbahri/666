@@ -1,5 +1,5 @@
 export const BACKGROUND_MUSIC_SRC = '/music.mp3';
-export const BACKGROUND_MUSIC_FALLBACK_SRC = '/song/milytary.mp3';
+export const BACKGROUND_MUSIC_FALLBACK_SRC = '/music.mp3';
 export const BACKGROUND_MUSIC_VOLUME = 0.4;
 export const BGM_MUTED_STORAGE_KEY = 'cdbpro_bgm_muted_v1';
 export const BGM_UNLOCK_EVENT = 'cdbpro:bgm-unlock';

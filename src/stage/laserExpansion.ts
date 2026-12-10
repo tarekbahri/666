@@ -15,6 +15,7 @@ import {
   attachRearNeutrikPanel,
   attachRiggingClamps,
   attachTouringSideHandles,
+  computeSolidLocalBoxAccurate,
   createBeveledChassisGeometry,
   createSculptedYokeArmGeometry,
   SHARED_ANODIZED_BLACK_MAT,
@@ -115,6 +116,27 @@ function addPart(
   return m;
 }
 
+function computeSolidLocalBox(root: THREE.Object3D): THREE.Box3 {
+  const box = new THREE.Box3();
+  root.updateMatrixWorld(true);
+  const invRoot = root.matrixWorld.clone().invert();
+  const tmpBox = new THREE.Box3();
+  root.traverse((obj) => {
+    if (obj.userData?.excludeFromBounds || obj.userData?.isCollider) return;
+    if (obj instanceof THREE.Mesh && obj.geometry) {
+      if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+      if (obj.geometry.boundingBox && !obj.geometry.boundingBox.isEmpty()) {
+        tmpBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld).applyMatrix4(invRoot);
+        box.union(tmpBox);
+      }
+    }
+  });
+  if (box.isEmpty()) {
+    box.set(new THREE.Vector3(-0.3, 0, -0.3), new THREE.Vector3(0.3, 0.5, 0.3));
+  }
+  return box;
+}
+
 function isExpandedLaserGroupOn(modelId: ProLaserModelId, cs: ConsoleState): boolean {
   const g = cs.activeGroups;
   if (!g) return true;
@@ -191,6 +213,8 @@ export function buildExpandedLaserInstance(
   root.position.set(data.gx, data.gy, data.gz);
   root.rotation.order = 'YXZ';
   root.rotation.set(data.rotX ?? 0, data.rotY, data.rotZ ?? 0);
+  const isInvertedBuild =
+    Math.abs(data.rotZ ?? 0) > Math.PI * 0.6 || Math.abs(data.rotX ?? 0) > Math.PI * 0.6;
 
   const disposables: Array<{ dispose: () => void }> = [];
   const dims = getExpandedLaserDims(modelId);
@@ -284,7 +308,9 @@ export function buildExpandedLaserInstance(
       addPart(root, createBeveledChassisGeometry(1.54, 0.14, 0.18, 0.01), SHARED_POWDER_COAT_MAT, disposables, 0, 0.11, 0);
       addPart(root, new THREE.BoxGeometry(1.56, 0.025, 0.19), trimMat, disposables, 0, 0.19, 0);
       addPart(root, new THREE.BoxGeometry(1.52, 0.1, 0.022), SHARED_HEATSINK_MAT, disposables, 0, 0.11, -0.092);
-      attachRiggingClamps(root, [-0.62, 0.62], 0.04, 0, disposables, true);
+      if (isInvertedBuild) {
+        attachRiggingClamps(root, [-0.62, 0.62], 0.04, 0, disposables, true);
+      }
       attachRearNeutrikPanel(root, 0.36, 0.11, -0.105, disposables, 0.72);
       beamCount = 12;
       beamBaseR = 0.012;
@@ -420,14 +446,14 @@ export function buildExpandedLaserInstance(
     case 'laser_arc_crown': {
       addPart(root, createBeveledChassisGeometry(1.72, 0.08, 0.34, 0.01), SHARED_POWDER_COAT_MAT, disposables, 0, 0.04, 0);
       attachRearNeutrikPanel(root, 0.4, 0.04, -0.172, disposables, 0.8);
-      addPart(root, new THREE.TorusGeometry(0.95, 0.045, 8, 22, Math.PI * 0.72), SHARED_BRUSHED_ALU_MAT, disposables, 0, -0.42, 0, 0, 0, Math.PI * 0.14);
+      addPart(root, new THREE.TorusGeometry(0.95, 0.045, 8, 22, Math.PI * 0.68), SHARED_BRUSHED_ALU_MAT, disposables, 0, -0.24, 0, 0, 0, Math.PI * 0.16);
       beamCount = 21;
       beamLen = 26;
       for (let i = 0; i < 7; i++) {
         const t = i / 6;
         const a = Math.PI * (0.18 + t * 0.64);
         const px = Math.cos(a) * 0.92;
-        const py = -0.34 + Math.sin(a) * 0.8;
+        const py = -0.16 + Math.sin(a) * 0.8;
         const tilt = a - Math.PI / 2;
         const head = addPart(root, createBeveledChassisGeometry(0.18, 0.16, 0.26, 0.008), SHARED_ANODIZED_BLACK_MAT, disposables, px, py, 0, 0, 0, tilt);
         addPart(head, new THREE.BoxGeometry(0.19, 0.028, 0.27), trimMat, disposables, 0, 0.08, 0);
@@ -444,6 +470,8 @@ export function buildExpandedLaserInstance(
 
   const beamParent = headGroup ?? spinGroup ?? root;
   const pool = createBeamPool(beamParent, beamCount, beamBaseR, beamTipR, disposables);
+
+  root.userData.localSolidBox = computeSolidLocalBoxAccurate(root);
 
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const hitBox = new THREE.Mesh(SHARED_UNIT_BOX_GEO, hitMat);
@@ -507,12 +535,19 @@ export function buildExpandedLaserInstance(
         return;
       }
 
+      const ledBright = THREE.MathUtils.clamp(
+        (cal.ledBrightness ?? 1.0) * (cs.ledBrightness ?? 1.0),
+        0.1,
+        2.4
+      );
       lensEmissiveMat.emissive.copy(_colA);
-      lensEmissiveMat.emissiveIntensity = (1.6 + overdrive * 0.9) * cs.masterDimmer;
+      lensEmissiveMat.emissiveIntensity = (1.6 + overdrive * 0.9) * cs.masterDimmer * ledBright;
 
+      const panSign = cal.invertPan ? -1 : 1;
+      const tiltSign = cal.invertTilt ? -1 : 1;
       if (spinGroup) {
-        spinGroup.rotation.y = time * spd * 0.85 + idx * 0.5;
-        spinGroup.rotation.x = Math.sin(time * spd * 0.5) * 0.25;
+        spinGroup.rotation.y = (time * spd * 0.85 + idx * 0.5) * panSign + cal.panOffset * panSign;
+        spinGroup.rotation.x = (Math.sin(time * spd * 0.5) * 0.25 + cal.tiltOffset * 0.5) * tiltSign;
       }
       if (yokeGroup && headGroup) {
         const pan =
@@ -524,12 +559,13 @@ export function buildExpandedLaserInstance(
           Math.cos(time * spd * 0.48 + idx * 0.5) * 0.42 -
           cs.moverTiltOffset * 0.65 +
           cal.tiltOffset * 0.78;
-        yokeGroup.rotation.y = cal.invertPan ? -pan : pan;
-        headGroup.rotation.x = cal.invertTilt ? -tilt : tilt;
+        yokeGroup.rotation.y = pan * panSign;
+        headGroup.rotation.x = tilt * tiltSign;
       }
 
       const masterGain =
         cs.masterDimmer *
+        ledBright *
         (0.78 + audio.bass * 0.55 + audio.beatPulse * 0.35 + overdrive * 0.5) *
         strobeGate;
       const thickScale = Math.max(0.55, (cal.beamThickness ?? 1.0) * (1.0 + overdrive * 0.3));
@@ -545,24 +581,28 @@ export function buildExpandedLaserInstance(
         _dir.copy(em.dir);
 
         if (modelId === 'kvant_epic_270') {
-          const a = signed * Math.PI * 0.74 + Math.sin(time * spd * 0.9) * 0.22;
-          const pitch = 0.22 + Math.cos(time * spd * 1.3 + frac * 6.0) * 0.35 * spread;
+          const a = (signed * Math.PI * 0.74 + Math.sin(time * spd * 0.9) * 0.22 + cal.panOffset * 0.65) * panSign;
+          const pitch = (0.22 + Math.cos(time * spd * 1.3 + frac * 6.0) * 0.35 * spread + cal.tiltOffset * 0.45) * tiltSign;
           _dir.set(Math.sin(a) * Math.cos(pitch), Math.sin(pitch) + 0.55, Math.cos(a) * Math.cos(pitch)).normalize();
         } else if (modelId === 'lw_beambar_12g') {
-          const wave = Math.sin(time * spd * 2.2 + i * 0.55) * 0.24 * spread;
-          const fan = signed * 0.28 * spread + cal.panOffset * 0.6;
-          _dir.set(fan, wave + 0.14 + cal.tiltOffset * 0.5, 1.0).normalize();
+          const wave = (Math.sin(time * spd * 2.2 + i * 0.55) * 0.24 * spread + cal.tiltOffset * 0.5) * tiltSign;
+          const fan = (signed * 0.28 * spread + cal.panOffset * 0.6) * panSign;
+          _dir.set(fan, wave + 0.14, 1.0).normalize();
         } else if (modelId === 'ivl_dice') {
           const localIdx = i % 6;
           const lt = (localIdx / 5) * 2 - 1;
           const sweep = Math.sin(time * spd * 1.4 + Math.floor(i / 6) * 1.57) * 0.35;
-          _dir.x += lt * 0.45 * spread + sweep * 0.25;
-          _dir.y += Math.cos(time * spd * 1.8 + localIdx) * 0.32 * spread;
+          _dir.x += (lt * 0.45 * spread + sweep * 0.25 + cal.panOffset * 0.35) * panSign;
+          _dir.y += (Math.cos(time * spd * 1.8 + localIdx) * 0.32 * spread + cal.tiltOffset * 0.35) * tiltSign;
           _dir.normalize();
         } else if (modelId === 'ivl_carre') {
           const twist = time * spd * 0.9 + (i / beamCount) * Math.PI * 2;
           const cone = 0.32 * spread + Math.sin(time * spd * 1.6) * 0.14;
-          _dir.set(Math.cos(twist) * cone + cal.panOffset * 0.5, Math.sin(twist) * cone + 0.12 + cal.tiltOffset * 0.45, 1.0).normalize();
+          _dir.set(
+            (Math.cos(twist) * cone + cal.panOffset * 0.5) * panSign,
+            (Math.sin(twist) * cone + cal.tiltOffset * 0.45) * tiltSign + 0.12,
+            1.0
+          ).normalize();
         } else if (modelId === 'ayrton_cobra_laser' || modelId === 'robe_pointe_laser') {
           if (i === 0) {
             _dir.set(0, 0, 1);
@@ -581,8 +621,8 @@ export function buildExpandedLaserInstance(
           // laser_tri_prism_pod & laser_arc_crown
           const sub = (i % 3) - 1;
           const sweep = Math.sin(time * spd * 1.5 + i * 0.4) * 0.28 * spread;
-          _dir.x += sub * 0.22 * spread + sweep * 0.35;
-          _dir.y += Math.abs(sub) * 0.12 + Math.cos(time * spd * 1.2 + i * 0.35) * 0.2 * spread + cal.tiltOffset * 0.4;
+          _dir.x += (sub * 0.22 * spread + sweep * 0.35 + cal.panOffset * 0.45) * panSign;
+          _dir.y += Math.abs(sub) * 0.12 + (Math.cos(time * spd * 1.2 + i * 0.35) * 0.2 * spread + cal.tiltOffset * 0.4) * tiltSign;
           _dir.normalize();
         }
 

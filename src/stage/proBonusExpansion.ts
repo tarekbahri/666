@@ -327,7 +327,12 @@ function isGroupLit(
   const cal = resolveEffectiveCalibration(data, cs);
   const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
   const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups[groupKey] && dmxOn;
-  const dimmer = on ? Math.max(0, cs.masterDimmer) : 0;
+  const ledBright = THREE.MathUtils.clamp(
+    (cal.ledBrightness ?? 1.0) * (cs.ledBrightness ?? 1.0),
+    0.1,
+    2.4
+  );
+  const dimmer = on ? Math.max(0, cs.masterDimmer * ledBright) : 0;
   return { on, dimmer, cal };
 }
 
@@ -434,7 +439,11 @@ export function buildBonusProModelInstance(
             dx = (r % 2 === 0 ? 1 : -1) * Math.sin(time * spd * 1.3 + c * 0.3) * 0.34;
             dy = Math.sin(time * spd * 0.7 + i * 0.25) * 0.18;
           }
-          _dir.set(dx, dy, 1.0).normalize();
+          _dir.set(
+            (dx + cal.panOffset * 0.45) * (cal.invertPan ? -1 : 1),
+            (dy + cal.tiltOffset * 0.45) * (cal.invertTilt ? -1 : 1),
+            1.0
+          ).normalize();
           const tCol = (r + c) / 6;
           _tmpCol.copy(_colA).lerp(_colB, tCol);
           const pulse = (0.78 + audio.high * 0.35 + audio.bass * 0.28) * dimmer * strobeMul;
@@ -456,7 +465,8 @@ export function buildBonusProModelInstance(
           );
           _quat.setFromUnitVectors(_up, _dir);
           _pos.set(ox, oy, oz);
-          _scl.set(1, len, 1);
+          const beamWidth = Math.max(0.45, Math.min(2.2, cal.beamThickness ?? 1.0));
+          _scl.set(beamWidth, len, beamWidth);
           _mat4.compose(_pos, _quat, _scl);
           inst.setMatrixAt(i, _mat4);
           colAttr.setXYZ(i, _tmpCol.r, _tmpCol.g, _tmpCol.b);
@@ -857,16 +867,20 @@ export function buildBonusProModelInstance(
       root.add(head);
 
       customUpdate = (time, _dt, cs, audio, primary) => {
-        const { on, dimmer } = isGroupLit(data, cs, 'movingHeads');
-        head.rotation.y = Math.sin(time * (0.45 + cs.movementSpeed * 0.8)) * 0.42;
-        head.rotation.x = 0.12 + Math.cos(time * 0.5) * 0.08;
+        const { on, dimmer, cal } = isGroupLit(data, cs, 'movingHeads');
+        const panRaw = Math.sin(time * (0.45 + cs.movementSpeed * 0.8)) * 0.42 + cal.panOffset * 0.85;
+        const tiltRaw = 0.12 + Math.cos(time * 0.5) * 0.08 - cal.tiltOffset * 0.65;
+        head.rotation.y = cal.invertPan ? -panRaw : panRaw;
+        head.rotation.x = cal.invertTilt ? -tiltRaw : tiltRaw;
+        const beamThick = THREE.MathUtils.clamp((cs.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0), 0.4, 2.2);
+        beam.scale.set(beamThick, beamThick, 1);
         beam.visible = on && dimmer > 0.02;
         _tmpCol.setHex(0xfff6e5).lerp(primary, 0.22);
         lensMat.emissive.copy(_tmpCol);
         lensMat.emissiveIntensity = on ? 2.4 * dimmer : 0.08;
         if (beam.visible) {
           beamMat.uniforms.uColor.value.copy(_tmpCol);
-          beamMat.uniforms.uIntensity.value = (0.34 + audio.high * 0.16) * dimmer * (0.5 + (cs.hazeDensity ?? 0.45));
+          beamMat.uniforms.uIntensity.value = Math.min(0.85, (0.34 + audio.high * 0.16) * dimmer * (0.5 + (cs.hazeDensity ?? 0.45)));
         }
       };
       break;
@@ -1735,16 +1749,20 @@ export function buildBonusProModelInstance(
       root.add(spotHead);
 
       customUpdate = (time, _dt, cs, audio, primary) => {
-        const { on, dimmer } = isGroupLit(data, cs, 'movingHeads');
-        spotHead.rotation.y = Math.sin(time * (0.38 + cs.movementSpeed * 0.72)) * 0.48;
-        spotHead.rotation.x = 0.24 + Math.cos(time * 0.44) * 0.06;
+        const { on, dimmer, cal } = isGroupLit(data, cs, 'movingHeads');
+        const panRaw = Math.sin(time * (0.38 + cs.movementSpeed * 0.72)) * 0.48 + cal.panOffset * 0.85;
+        const tiltRaw = 0.24 + Math.cos(time * 0.44) * 0.06 - cal.tiltOffset * 0.65;
+        spotHead.rotation.y = cal.invertPan ? -panRaw : panRaw;
+        spotHead.rotation.x = cal.invertTilt ? -tiltRaw : tiltRaw;
+        const beamThick = THREE.MathUtils.clamp((cs.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0), 0.4, 2.2);
+        beam.scale.set(beamThick, beamThick, 1);
         beam.visible = on && dimmer > 0.02;
         _tmpCol.setHex(0xfff6e5).lerp(primary, 0.25);
         lensMat.emissive.copy(_tmpCol);
         lensMat.emissiveIntensity = on ? 2.5 * dimmer : 0.08;
         if (beam.visible) {
           beamMat.uniforms.uColor.value.copy(_tmpCol);
-          beamMat.uniforms.uIntensity.value = (0.36 + audio.high * 0.18) * dimmer * (0.5 + (cs.hazeDensity ?? 0.45));
+          beamMat.uniforms.uIntensity.value = Math.min(0.85, (0.36 + audio.high * 0.18) * dimmer * (0.5 + (cs.hazeDensity ?? 0.45)));
         }
       };
       break;

@@ -8,6 +8,7 @@ import {
   attachRearNeutrikPanel,
   attachRiggingClamps,
   attachTouringSideHandles,
+  computeSolidLocalBoxAccurate,
   createBeveledChassisGeometry,
   createSculptedYokeArmGeometry,
   SHARED_ANODIZED_BLACK_MAT,
@@ -135,15 +136,24 @@ export function isExpandedMoverFixture(type: ExpandedLightingFxId): boolean {
   );
 }
 
+function getLedBrightMult(
+  cal: ReturnType<typeof resolveEffectiveCalibration>,
+  cs: { ledBrightness?: number }
+): number {
+  return THREE.MathUtils.clamp((cal.ledBrightness ?? 1.0) * (cs.ledBrightness ?? 1.0), 0.1, 2.4);
+}
+
 export function buildExpandedLightingFxInstance(
   type: ExpandedLightingFxId,
   data: VoxelBlock,
-  _glowTexture: THREE.Texture
+  glowTexture: THREE.Texture
 ): VoxelBlockInstance {
   const root = new THREE.Group();
   root.position.set(data.gx, data.gy, data.gz);
   root.rotation.order = 'YXZ';
   root.rotation.set(data.rotX ?? 0, data.rotY, data.rotZ ?? 0);
+  const isInvertedBuild =
+    Math.abs(data.rotZ ?? 0) > Math.PI * 0.6 || Math.abs(data.rotX ?? 0) > Math.PI * 0.6;
 
   const disposables: Array<{ dispose: () => void }> = [];
   const dims = getExpandedLightingFxDims(type);
@@ -177,7 +187,9 @@ export function buildExpandedLightingFxInstance(
       // Touring beveled base box with OLED menu LCD, Omega clamps, Neutrik bay & carry handles
       addPart(root, createBeveledChassisGeometry(0.44 * cfg.s, 0.15 * cfg.s, 0.38 * cfg.s, 0.014), SHARED_POWDER_COAT_MAT, disposables, 0, 0.075 * cfg.s, 0);
       addPart(root, new THREE.PlaneGeometry(0.14 * cfg.s, 0.055 * cfg.s), dmxMat, disposables, 0, 0.078 * cfg.s, 0.192 * cfg.s);
-      attachRiggingClamps(root, [-0.14 * cfg.s, 0.14 * cfg.s], 0.005, 0, disposables, true);
+      if (isInvertedBuild) {
+        attachRiggingClamps(root, [-0.14 * cfg.s, 0.14 * cfg.s], 0.005, 0, disposables, true);
+      }
       attachRearNeutrikPanel(root, 0.30 * cfg.s, 0.075 * cfg.s, -0.192 * cfg.s, disposables, cfg.s * 0.85);
       attachTouringSideHandles(root, 0.22 * cfg.s, 0.075 * cfg.s, 0);
 
@@ -239,53 +251,86 @@ export function buildExpandedLightingFxInstance(
         const col = idx % 2 === 0 ? primary : secondary;
         if (cs.manualBlinderHold) _tmpCol.copy(_whiteHot);
         else _tmpCol.copy(col);
+        const ledBright = getLedBrightMult(cal, cs);
         lensMat.emissive.copy(_tmpCol);
-        lensMat.emissiveIntensity = (1.7 + audio.bass * 1.2) * cs.masterDimmer * strobe;
+        lensMat.emissiveIntensity = (1.7 + audio.bass * 1.2) * cs.masterDimmer * strobe * ledBright;
         (coneMat.uniforms.uColor.value as THREE.Color).copy(_tmpCol);
         const zoom = Math.max(0.45, Math.min(2.2, (cs.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0)));
         cone.scale.set(zoom, zoom, 1);
         coneMat.uniforms.uIntensity.value =
-          Math.min(0.68, (0.28 + audio.bass * 0.24 + (cs.hazeDensity ?? 0.42) * 0.22) * cs.masterDimmer * strobe);
+          Math.min(0.85, (0.28 + audio.bass * 0.24 + (cs.hazeDensity ?? 0.42) * 0.22) * cs.masterDimmer * strobe * ledBright);
       };
       break;
     }
 
     // 5. Showtec Sunstrip Active 8-Cell Halogen Warm Blinder Bar
     case 'retro_sunstrip_8': {
-      addPart(root, createBeveledChassisGeometry(1.12, 0.125, 0.145, 0.01), SHARED_POWDER_COAT_MAT, disposables, 0, 0.09, 0);
-      addPart(root, new THREE.BoxGeometry(1.06, 0.09, 0.02), SHARED_HEATSINK_MAT, disposables, 0, 0.09, -0.075);
+      const aimPivot = new THREE.Group();
+      aimPivot.position.set(0, 0.09, 0);
+      root.add(aimPivot);
+      addPart(aimPivot, createBeveledChassisGeometry(1.12, 0.125, 0.145, 0.01), SHARED_POWDER_COAT_MAT, disposables, 0, 0, 0);
+      addPart(aimPivot, new THREE.BoxGeometry(1.06, 0.09, 0.02), SHARED_HEATSINK_MAT, disposables, 0, 0, -0.075);
       attachRiggingClamps(root, [-0.42, 0.42], 0.155, 0, disposables, false);
-      attachRearNeutrikPanel(root, 0.42, 0.09, -0.082, disposables, 0.8);
+      attachRearNeutrikPanel(aimPivot, 0.42, 0, -0.082, disposables, 0.8);
       const cellMats: THREE.MeshStandardMaterial[] = [];
       for (let i = 0; i < 8; i++) {
         const x = -0.47 + (i / 7) * 0.94;
-        addPart(root, new THREE.CylinderGeometry(0.052, 0.036, 0.042, 12), MAT_GOLD_REFLECTOR, disposables, x, 0.09, 0.068, Math.PI / 2, 0, 0);
-        addPart(root, new THREE.TorusGeometry(0.053, 0.006, 6, 12), SHARED_BRUSHED_ALU_MAT, disposables, x, 0.09, 0.086);
+        addPart(aimPivot, new THREE.CylinderGeometry(0.052, 0.036, 0.042, 12), MAT_GOLD_REFLECTOR, disposables, x, 0, 0.068, Math.PI / 2, 0, 0);
+        addPart(aimPivot, new THREE.TorusGeometry(0.053, 0.006, 6, 12), SHARED_BRUSHED_ALU_MAT, disposables, x, 0, 0.086);
         const cm = makeEmissive(0x2a1f10, disposables, 0.12);
         cellMats.push(cm);
-        addPart(root, new THREE.SphereGeometry(0.032, 8, 6), cm, disposables, x, 0.09, 0.078);
+        addPart(aimPivot, new THREE.SphereGeometry(0.032, 8, 6), cm, disposables, x, 0, 0.078);
       }
+      const flareMat = new THREE.SpriteMaterial({
+        map: glowTexture,
+        color: 0xffb44c,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const flare = new THREE.Sprite(flareMat);
+      flare.position.set(0, 0, 0.12);
+      flare.scale.set(1.25, 0.42, 1);
+      flare.visible = false;
+      flare.userData.excludeFromBounds = true;
+      aimPivot.add(flare);
+      disposables.push(flareMat);
+
       onUpdate = (time, _d, cs, audio, primary) => {
-        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && cs.masterDimmer > 0.01;
+        const cal = resolveEffectiveCalibration(data, cs);
+        const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
+        const pan = (cs.moverPanOffset * 0.35 + cal.panOffset * 0.65) * (cal.invertPan ? -1 : 1);
+        const tilt = (cs.moverTiltOffset * 0.35 - cal.tiltOffset * 0.6) * (cal.invertTilt ? -1 : 1);
+        aimPivot.rotation.y = THREE.MathUtils.clamp(pan, -0.75, 0.75);
+        aimPivot.rotation.x = THREE.MathUtils.clamp(tilt, -0.6, 0.6);
+
+        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && dmxOn && cs.masterDimmer > 0.01;
         const blinder = cs.manualBlinderHold ? 2.4 : 1.0;
+        const bright = getLedBrightMult(cal, cs);
         for (let i = 0; i < 8; i++) {
           const chase = 0.5 + 0.5 * Math.sin(time * (4.0 + (cs.movementSpeed ?? 0.45) * 6.0) - i * 0.72);
           _tmpCol.copy(_warmAmber).lerp(primary, 0.22);
           cellMats[i].emissive.copy(_tmpCol);
-          cellMats[i].emissiveIntensity = on ? (0.35 + chase * 1.45 + audio.bass * 0.9) * blinder * cs.masterDimmer : 0;
+          cellMats[i].emissiveIntensity = on ? (0.35 + chase * 1.45 + audio.bass * 0.9) * blinder * cs.masterDimmer * bright : 0;
         }
+        flare.visible = on;
+        const thick = THREE.MathUtils.clamp((cs.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0), 0.45, 2.2);
+        flare.scale.set(1.25 * thick, 0.42 * thick, 1);
+        flareMat.opacity = on ? Math.min(0.65, 0.25 * blinder * cs.masterDimmer * bright) : 0;
       };
       break;
     }
 
     // 6. Portman P1 Retro 7-Hex Tungsten Halogen Honeycomb Lamp (iconic festival stage light!)
     case 'portman_p1_retro': {
-      // Heavy steel baseplate + tubular upright fork arms + Neutrik power box
       addPart(root, createBeveledChassisGeometry(0.70, 0.058, 0.32, 0.01), SHARED_POWDER_COAT_MAT, disposables, 0, 0.03, 0);
       addPart(root, new THREE.CylinderGeometry(0.026, 0.03, 0.54, 10), SHARED_BRUSHED_ALU_MAT, disposables, -0.33, 0.29, 0);
       addPart(root, new THREE.CylinderGeometry(0.026, 0.03, 0.54, 10), SHARED_BRUSHED_ALU_MAT, disposables, 0.33, 0.29, 0);
       attachRearNeutrikPanel(root, 0.32, 0.035, -0.162, disposables, 0.85);
-      const cy = 0.76;
+      const aimPivot = new THREE.Group();
+      aimPivot.position.set(0, 0.76, 0);
+      root.add(aimPivot);
       const cellCoords: Array<[number, number]> = [[0, 0]];
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
@@ -293,60 +338,137 @@ export function buildExpandedLightingFxInstance(
       }
       const bulbMats: THREE.MeshStandardMaterial[] = [];
       for (const [cx, oy] of cellCoords) {
-        addPart(root, new THREE.CylinderGeometry(0.188, 0.15, 0.22, 6), MAT_COPPER_BODY, disposables, cx, cy + oy, 0, Math.PI / 2, 0, 0);
-        addPart(root, new THREE.CylinderGeometry(0.168, 0.09, 0.14, 6), MAT_GOLD_REFLECTOR, disposables, cx, cy + oy, 0.05, Math.PI / 2, 0, 0);
-        addPart(root, new THREE.TorusGeometry(0.16, 0.008, 6, 6), SHARED_ANODIZED_BLACK_MAT, disposables, cx, cy + oy, 0.11);
+        addPart(aimPivot, new THREE.CylinderGeometry(0.188, 0.15, 0.22, 6), MAT_COPPER_BODY, disposables, cx, oy, 0, Math.PI / 2, 0, 0);
+        addPart(aimPivot, new THREE.CylinderGeometry(0.168, 0.09, 0.14, 6), MAT_GOLD_REFLECTOR, disposables, cx, oy, 0.05, Math.PI / 2, 0, 0);
+        addPart(aimPivot, new THREE.TorusGeometry(0.16, 0.008, 6, 6), SHARED_ANODIZED_BLACK_MAT, disposables, cx, oy, 0.11);
         const bm = makeEmissive(0x3b2410, disposables, 0.1);
         bulbMats.push(bm);
-        addPart(root, new THREE.SphereGeometry(0.068, 10, 8), bm, disposables, cx, cy + oy, 0.09);
+        addPart(aimPivot, new THREE.SphereGeometry(0.068, 10, 8), bm, disposables, cx, oy, 0.09);
       }
+      const flareMat = new THREE.SpriteMaterial({
+        map: glowTexture,
+        color: 0xffb44c,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const flare = new THREE.Sprite(flareMat);
+      flare.position.set(0, 0, 0.18);
+      flare.scale.set(1.4, 1.4, 1);
+      flare.visible = false;
+      flare.userData.excludeFromBounds = true;
+      aimPivot.add(flare);
+      disposables.push(flareMat);
+
       onUpdate = (time, _d, cs, audio, primary) => {
-        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && cs.masterDimmer > 0.01;
+        const cal = resolveEffectiveCalibration(data, cs);
+        const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
+        aimPivot.rotation.y = THREE.MathUtils.clamp((cs.moverPanOffset * 0.4 + cal.panOffset * 0.65) * (cal.invertPan ? -1 : 1), -0.7, 0.7);
+        aimPivot.rotation.x = THREE.MathUtils.clamp((cs.moverTiltOffset * 0.35 - cal.tiltOffset * 0.55) * (cal.invertTilt ? -1 : 1), -0.55, 0.55);
+
+        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && dmxOn && cs.masterDimmer > 0.01;
         const boost = cs.manualBlinderHold ? 2.5 : 1.0;
+        const bright = getLedBrightMult(cal, cs);
         for (let i = 0; i < bulbMats.length; i++) {
           const wave = i === 0 ? 0.9 + audio.bass * 0.8 : 0.45 + 0.55 * Math.sin(time * 3.4 + i * 1.05);
           _tmpCol.copy(_warmAmber).lerp(primary, 0.15);
           bulbMats[i].emissive.copy(_tmpCol);
-          bulbMats[i].emissiveIntensity = on ? wave * 1.85 * boost * cs.masterDimmer : 0;
+          bulbMats[i].emissiveIntensity = on ? wave * 1.85 * boost * cs.masterDimmer * bright : 0;
         }
+        flare.visible = on;
+        const thick = THREE.MathUtils.clamp((cs.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0), 0.45, 2.2);
+        flare.scale.set(1.35 * thick, 1.35 * thick, 1);
+        flareMat.opacity = on ? Math.min(0.68, 0.28 * boost * cs.masterDimmer * bright) : 0;
       };
       break;
     }
 
     // 7. Astera PixelBrick Wireless IP65 Accent Cube
     case 'astera_pixelbrick': {
-      addPart(root, createBeveledChassisGeometry(0.24, 0.22, 0.18, 0.012), SHARED_ANODIZED_BLACK_MAT, disposables, 0, 0.12, 0);
       addPart(root, new THREE.BoxGeometry(0.26, 0.03, 0.2), SHARED_BRUSHED_ALU_MAT, disposables, 0, 0.015, 0);
+      const aimPivot = new THREE.Group();
+      aimPivot.position.set(0, 0.13, 0);
+      root.add(aimPivot);
+      addPart(aimPivot, createBeveledChassisGeometry(0.24, 0.22, 0.18, 0.012), SHARED_ANODIZED_BLACK_MAT, disposables, 0, 0, 0);
       const faceMat = makeEmissive(0x1e293b, disposables, 0.22);
-      addPart(root, new THREE.BoxGeometry(0.21, 0.19, 0.05), faceMat, disposables, 0, 0.12, 0.095);
+      addPart(aimPivot, new THREE.BoxGeometry(0.21, 0.19, 0.05), faceMat, disposables, 0, 0, 0.095);
+      const coneGeo = new THREE.CylinderGeometry(0.09, 0.55, 5.5, 12, 1, true);
+      coneGeo.translate(0, -2.75, 0);
+      coneGeo.rotateX(-Math.PI / 2);
+      const coneMat = createLightweightBeamConeMaterial(false);
+      const cone = addPart(aimPivot, coneGeo, coneMat, disposables, 0, 0, 0.125);
+      cone.userData.excludeFromBounds = true;
+      disposables.push(coneMat);
+
       onUpdate = (time, _d, cs, audio, primary, secondary, idx) => {
-        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.masterDimmer > 0.01;
+        const cal = resolveEffectiveCalibration(data, cs);
+        const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
+        const pan = (cs.moverPanOffset * 0.5 + cal.panOffset * 0.8) * (cal.invertPan ? -1 : 1);
+        const tilt = (cs.moverTiltOffset * 0.4 - cal.tiltOffset * 0.65) * (cal.invertTilt ? -1 : 1);
+        aimPivot.rotation.y = THREE.MathUtils.clamp(pan, -0.9, 0.9);
+        aimPivot.rotation.x = THREE.MathUtils.clamp(tilt, -0.75, 0.75);
+
+        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && dmxOn && cs.masterDimmer > 0.01;
+        const bright = getLedBrightMult(cal, cs);
         _tmpCol.copy(primary).lerp(secondary, 0.5 + 0.5 * Math.sin(time * 2.5 + idx));
+        if (cs.manualBlinderHold) _tmpCol.copy(_whiteHot);
         faceMat.emissive.copy(_tmpCol);
-        faceMat.emissiveIntensity = on ? (1.5 + audio.mid * 1.1) * cs.masterDimmer : 0;
+        faceMat.emissiveIntensity = on ? (1.5 + audio.mid * 1.1) * cs.masterDimmer * bright : 0;
+
+        cone.visible = on;
+        const zoom = THREE.MathUtils.clamp((cs.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0), 0.4, 2.2);
+        cone.scale.set(zoom, zoom, 1);
+        (coneMat.uniforms.uColor.value as THREE.Color).copy(_tmpCol);
+        coneMat.uniforms.uIntensity.value = on ? Math.min(0.58, (0.2 + audio.mid * 0.18) * cs.masterDimmer * bright) : 0;
       };
       break;
     }
 
     // 8. Chauvet Nexus 5x5 RGBW Matrix Blinder Panel (25 pixel cells!)
     case 'chauvet_nexus_5x5': {
-      addPart(root, createBeveledChassisGeometry(0.82, 0.82, 0.16, 0.014), SHARED_POWDER_COAT_MAT, disposables, 0, 0.42, 0);
-      addPart(root, new THREE.BoxGeometry(0.84, 0.04, 0.18), SHARED_BRUSHED_ALU_MAT, disposables, 0, 0.83, 0);
       attachRiggingClamps(root, [-0.28, 0.28], 0.85, 0, disposables, false);
-      attachRearNeutrikPanel(root, 0.42, 0.42, -0.084, disposables, 0.9);
+      const aimPivot = new THREE.Group();
+      aimPivot.position.set(0, 0.42, 0);
+      root.add(aimPivot);
+      addPart(aimPivot, createBeveledChassisGeometry(0.82, 0.82, 0.16, 0.014), SHARED_POWDER_COAT_MAT, disposables, 0, 0, 0);
+      addPart(aimPivot, new THREE.BoxGeometry(0.84, 0.04, 0.18), SHARED_BRUSHED_ALU_MAT, disposables, 0, 0.41, 0);
+      attachRearNeutrikPanel(aimPivot, 0.42, 0, -0.084, disposables, 0.9);
       const cells: THREE.MeshStandardMaterial[] = [];
       for (let r = 0; r < 5; r++) {
         for (let c = 0; c < 5; c++) {
           const x = -0.3 + c * 0.15;
-          const y = 0.12 + r * 0.15;
-          addPart(root, new THREE.BoxGeometry(0.13, 0.13, 0.018), SHARED_CHROME_REFLECTOR_MAT, disposables, x, y, 0.078);
+          const y = -0.3 + r * 0.15;
+          addPart(aimPivot, new THREE.BoxGeometry(0.13, 0.13, 0.018), SHARED_CHROME_REFLECTOR_MAT, disposables, x, y, 0.078);
           const m = makeEmissive(0x141821, disposables, 0.14);
           cells.push(m);
-          addPart(root, new THREE.BoxGeometry(0.11, 0.11, 0.032), m, disposables, x, y, 0.088);
+          addPart(aimPivot, new THREE.BoxGeometry(0.11, 0.11, 0.032), m, disposables, x, y, 0.088);
         }
       }
+      const flareMat = new THREE.SpriteMaterial({
+        map: glowTexture,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const flare = new THREE.Sprite(flareMat);
+      flare.position.set(0, 0, 0.14);
+      flare.scale.set(1.2, 1.2, 1);
+      flare.visible = false;
+      flare.userData.excludeFromBounds = true;
+      aimPivot.add(flare);
+      disposables.push(flareMat);
+
       onUpdate = (time, _d, cs, audio, primary, secondary) => {
-        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && cs.masterDimmer > 0.01;
+        const cal = resolveEffectiveCalibration(data, cs);
+        const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
+        aimPivot.rotation.y = THREE.MathUtils.clamp((cs.moverPanOffset * 0.4 + cal.panOffset * 0.6) * (cal.invertPan ? -1 : 1), -0.7, 0.7);
+        aimPivot.rotation.x = THREE.MathUtils.clamp((cs.moverTiltOffset * 0.3 - cal.tiltOffset * 0.5) * (cal.invertTilt ? -1 : 1), -0.5, 0.5);
+
+        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && dmxOn && cs.masterDimmer > 0.01;
+        const bright = getLedBrightMult(cal, cs);
         for (let i = 0; i < 25; i++) {
           const r = Math.floor(i / 5);
           const c = i % 5;
@@ -355,8 +477,13 @@ export function buildExpandedLightingFxInstance(
           _tmpCol.copy(primary).lerp(secondary, wave);
           if (cs.manualBlinderHold) _tmpCol.copy(_whiteHot);
           cells[i].emissive.copy(_tmpCol);
-          cells[i].emissiveIntensity = on ? (0.4 + wave * 1.7 + audio.bass * 0.8) * cs.masterDimmer : 0;
+          cells[i].emissiveIntensity = on ? (0.4 + wave * 1.7 + audio.bass * 0.8) * cs.masterDimmer * bright : 0;
         }
+        flare.visible = on;
+        const thick = THREE.MathUtils.clamp((cs.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0), 0.45, 2.2);
+        flare.scale.set(1.15 * thick, 1.15 * thick, 1);
+        flareMat.color.copy(cs.manualBlinderHold ? _whiteHot : primary);
+        flareMat.opacity = on ? Math.min(0.6, 0.25 * cs.masterDimmer * bright) : 0;
       };
       break;
     }
@@ -364,7 +491,9 @@ export function buildExpandedLightingFxInstance(
     // 9. Elation Chorus Line 16 Motorized Tilt Pixel Batten
     case 'elation_chorus_line': {
       addPart(root, createBeveledChassisGeometry(1.18, 0.09, 0.22, 0.01), SHARED_POWDER_COAT_MAT, disposables, 0, 0.045, 0);
-      attachRiggingClamps(root, [-0.36, 0.36], 0.004, 0, disposables, true);
+      if (isInvertedBuild) {
+        attachRiggingClamps(root, [-0.36, 0.36], 0.004, 0, disposables, true);
+      }
       const yokeArmGeo = createSculptedYokeArmGeometry(0.12, 0.24, 0.055);
       disposables.push(yokeArmGeo);
       for (const sx of [-0.56, 0.56]) {
@@ -394,17 +523,25 @@ export function buildExpandedLightingFxInstance(
       sheet.userData.excludeFromBounds = true;
       disposables.push(sheetMat);
       onUpdate = (time, _d, cs, audio, primary, secondary, idx) => {
-        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && cs.masterDimmer > 0.01;
-        bar.rotation.x = Math.sin(time * (1.2 + (cs.movementSpeed ?? 0.45)) + idx * 0.5) * 0.55 + cs.moverTiltOffset * 0.6;
+        const cal = resolveEffectiveCalibration(data, cs);
+        const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
+        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && dmxOn && cs.masterDimmer > 0.01;
+        const tiltRaw = Math.sin(time * (1.2 + (cs.movementSpeed ?? 0.45)) + idx * 0.5) * 0.55 + cs.moverTiltOffset * 0.6 - cal.tiltOffset * 0.75;
+        const panRaw = cs.moverPanOffset * 0.35 + cal.panOffset * 0.45;
+        bar.rotation.x = cal.invertTilt ? -tiltRaw : tiltRaw;
+        bar.rotation.y = THREE.MathUtils.clamp(cal.invertPan ? -panRaw : panRaw, -0.45, 0.45);
         sheet.visible = on;
+        const bright = getLedBrightMult(cal, cs);
+        const thick = THREE.MathUtils.clamp((cs.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0), 0.45, 2.2);
+        sheet.scale.set(thick, 1, 1);
         for (let i = 0; i < pixMats.length; i++) {
           const w = 0.5 + 0.5 * Math.sin(time * 4.5 + i * 0.55);
           _tmpCol.copy(primary).lerp(secondary, w);
           pixMats[i].emissive.copy(_tmpCol);
-          pixMats[i].emissiveIntensity = on ? (0.8 + w * 1.4 + audio.high * 0.8) * cs.masterDimmer : 0;
+          pixMats[i].emissiveIntensity = on ? (0.8 + w * 1.4 + audio.high * 0.8) * cs.masterDimmer * bright : 0;
         }
         (sheetMat.uniforms.uColor.value as THREE.Color).copy(primary);
-        sheetMat.uniforms.uIntensity.value = on ? (0.22 + audio.bass * 0.22) * cs.masterDimmer : 0;
+        sheetMat.uniforms.uIntensity.value = on ? Math.min(0.75, (0.22 + audio.bass * 0.22) * cs.masterDimmer * bright) : 0;
       };
       break;
     }
@@ -412,7 +549,9 @@ export function buildExpandedLightingFxInstance(
     // 10. Chauvet Color Strike M Motorized IP65 Strobe/Wash
     case 'chauvet_color_strike_m': {
       addPart(root, createBeveledChassisGeometry(0.52, 0.08, 0.22, 0.01), SHARED_POWDER_COAT_MAT, disposables, 0, 0.04, 0);
-      attachRiggingClamps(root, [-0.18, 0.18], 0.004, 0, disposables, true);
+      if (isInvertedBuild) {
+        attachRiggingClamps(root, [-0.18, 0.18], 0.004, 0, disposables, true);
+      }
       const strikeArm = createSculptedYokeArmGeometry(0.12, 0.28, 0.055);
       disposables.push(strikeArm);
       for (const sx of [-0.25, 0.25]) {
@@ -432,16 +571,43 @@ export function buildExpandedLightingFxInstance(
       addPart(tilt, new THREE.BoxGeometry(0.42, 0.085, 0.025), washMat, disposables, 0, -0.085, 0.082);
       addPart(tilt, new THREE.BoxGeometry(0.43, 0.052, 0.018), SHARED_CHROME_REFLECTOR_MAT, disposables, 0, 0, 0.076);
       addPart(tilt, new THREE.BoxGeometry(0.42, 0.036, 0.032), tubeMat, disposables, 0, 0, 0.088);
+      const flareMat = new THREE.SpriteMaterial({
+        map: glowTexture,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const flare = new THREE.Sprite(flareMat);
+      flare.position.set(0, 0, 0.14);
+      flare.scale.set(0.95, 0.72, 1);
+      flare.visible = false;
+      flare.userData.excludeFromBounds = true;
+      tilt.add(flare);
+      disposables.push(flareMat);
+
       onUpdate = (time, _d, cs, audio, primary, secondary, idx) => {
-        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && cs.masterDimmer > 0.01;
-        tilt.rotation.x = Math.sin(time * 1.4 + idx) * 0.45 + cs.moverTiltOffset * 0.5;
+        const cal = resolveEffectiveCalibration(data, cs);
+        const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
+        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && dmxOn && cs.masterDimmer > 0.01;
+        const tiltRaw = Math.sin(time * 1.4 + idx) * 0.45 + cs.moverTiltOffset * 0.5 - cal.tiltOffset * 0.7;
+        const panRaw = cs.moverPanOffset * 0.35 + cal.panOffset * 0.45;
+        tilt.rotation.x = cal.invertTilt ? -tiltRaw : tiltRaw;
+        tilt.rotation.y = THREE.MathUtils.clamp(cal.invertPan ? -panRaw : panRaw, -0.45, 0.45);
+        const bright = getLedBrightMult(cal, cs);
         washMat.emissive.copy(idx % 2 === 0 ? primary : secondary);
-        washMat.emissiveIntensity = on ? (1.2 + audio.mid * 1.1) * cs.masterDimmer : 0;
+        washMat.emissiveIntensity = on ? (1.2 + audio.mid * 1.1) * cs.masterDimmer * bright : 0;
         const flash = cs.manualStrobeHold
           ? Math.sin(performance.now() * 0.045) > 0 ? 3.2 : 0
           : audio.beatPulse > 0.5 ? 2.4 : 0.25;
         tubeMat.emissive.copy(_whiteHot);
-        tubeMat.emissiveIntensity = on ? flash * cs.masterDimmer : 0;
+        tubeMat.emissiveIntensity = on ? flash * cs.masterDimmer * bright : 0;
+        flare.visible = on;
+        const thick = THREE.MathUtils.clamp((cs.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0), 0.45, 2.2);
+        flare.scale.set(0.95 * thick, 0.72 * thick, 1);
+        flareMat.color.copy(cs.manualStrobeHold ? _whiteHot : primary);
+        flareMat.opacity = on ? Math.min(0.75, 0.26 * flash * cs.masterDimmer * bright) : 0;
       };
       break;
     }
@@ -449,7 +615,9 @@ export function buildExpandedLightingFxInstance(
     // 11. ACME Tornado 5-Head Independent Moving Beam Bar
     case 'acme_tornado_5': {
       addPart(root, createBeveledChassisGeometry(1.14, 0.12, 0.24, 0.012), SHARED_POWDER_COAT_MAT, disposables, 0, 0.06, 0);
-      attachRiggingClamps(root, [-0.4, 0.4], 0.005, 0, disposables, true);
+      if (isInvertedBuild) {
+        attachRiggingClamps(root, [-0.4, 0.4], 0.005, 0, disposables, true);
+      }
       attachRearNeutrikPanel(root, 0.48, 0.06, -0.122, disposables, 0.85);
       const heads: THREE.Group[] = [];
       const lensMats: THREE.MeshStandardMaterial[] = [];
@@ -481,16 +649,23 @@ export function buildExpandedLightingFxInstance(
         heads.push(h);
       }
       onUpdate = (time, _d, cs, audio, primary, secondary, idx) => {
-        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && cs.masterDimmer > 0.01;
+        const cal = resolveEffectiveCalibration(data, cs);
+        const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
+        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && dmxOn && cs.masterDimmer > 0.01;
+        const bright = getLedBrightMult(cal, cs);
+        const thick = THREE.MathUtils.clamp((cs.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0), 0.4, 2.2);
         for (let i = 0; i < 5; i++) {
-          heads[i].rotation.x = Math.sin(time * (1.8 + (cs.movementSpeed ?? 0.45) * 1.4) + i * 0.6 + idx) * 0.52 + cs.moverTiltOffset * 0.5;
-          heads[i].rotation.y = (i - 2) * 0.12 * cs.beamSpread + Math.cos(time * 1.3 + i) * 0.18;
+          const tiltRaw = Math.sin(time * (1.8 + (cs.movementSpeed ?? 0.45) * 1.4) + i * 0.6 + idx) * 0.52 + cs.moverTiltOffset * 0.5 - cal.tiltOffset * 0.75;
+          const panRaw = (i - 2) * 0.12 * cs.beamSpread + Math.cos(time * 1.3 + i) * 0.18 + cs.moverPanOffset * 0.65 + cal.panOffset * 0.85;
+          heads[i].rotation.x = cal.invertTilt ? -tiltRaw : tiltRaw;
+          heads[i].rotation.y = cal.invertPan ? -panRaw : panRaw;
           cones[i].visible = on;
+          cones[i].scale.set(thick, thick, 1);
           const col = i % 2 === 0 ? primary : secondary;
           lensMats[i].emissive.copy(col);
-          lensMats[i].emissiveIntensity = on ? (1.6 + audio.bass) * cs.masterDimmer : 0;
+          lensMats[i].emissiveIntensity = on ? (1.6 + audio.bass) * cs.masterDimmer * bright : 0;
           (coneMats[i].uniforms.uColor.value as THREE.Color).copy(col);
-          coneMats[i].uniforms.uIntensity.value = on ? (0.28 + audio.bass * 0.24) * cs.masterDimmer : 0;
+          coneMats[i].uniforms.uIntensity.value = on ? Math.min(0.75, (0.28 + audio.bass * 0.24) * cs.masterDimmer * bright) : 0;
         }
       };
       break;
@@ -510,15 +685,18 @@ export function buildExpandedLightingFxInstance(
         addPart(ringWrap, new THREE.CylinderGeometry(0.008, 0.008, 1.8, 5), SHARED_STEEL_MAT, disposables, Math.cos(a) * 0.76, 0.9, Math.sin(a) * 0.76);
       }
       onUpdate = (time, _d, cs, audio, primary, secondary, idx) => {
-        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.masterDimmer > 0.01;
+        const cal = resolveEffectiveCalibration(data, cs);
+        const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
+        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && dmxOn && cs.masterDimmer > 0.01;
+        const bright = getLedBrightMult(cal, cs);
         if (on) {
-          ringWrap.position.y = 0.18 + Math.sin(time * 1.4 + idx * 0.85) * 0.45;
-          ringWrap.rotation.x = Math.sin(time * 0.9 + idx) * 0.28;
-          ringWrap.rotation.z = Math.cos(time * 1.1 + idx) * 0.24;
+          ringWrap.position.y = 0.18 + Math.sin(time * 1.4 + idx * 0.85) * 0.45 + cal.tiltOffset * 0.3;
+          ringWrap.rotation.x = Math.sin(time * 0.9 + idx) * 0.28 + cal.tiltOffset * 0.35 * (cal.invertTilt ? -1 : 1);
+          ringWrap.rotation.z = Math.cos(time * 1.1 + idx) * 0.24 + cal.panOffset * 0.35 * (cal.invertPan ? -1 : 1);
         }
         _tmpCol.copy(primary).lerp(secondary, 0.5 + 0.5 * Math.sin(time * 2.2 + idx));
         glowMat.emissive.copy(_tmpCol);
-        glowMat.emissiveIntensity = on ? (1.7 + audio.bass * 1.2) * cs.masterDimmer : 0;
+        glowMat.emissiveIntensity = on ? (1.7 + audio.bass * 1.2) * cs.masterDimmer * bright : 0;
       };
       break;
     }
@@ -554,12 +732,18 @@ export function buildExpandedLightingFxInstance(
         raysGroup.add(r);
       }
       onUpdate = (time, _d, cs, audio, primary, secondary) => {
-        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.masterDimmer > 0.01;
-        ball.rotation.y = time * (on ? 0.55 + (cs.movementSpeed ?? 0.45) * 0.4 : 0.08);
+        const cal = resolveEffectiveCalibration(data, cs);
+        const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
+        const on = cs.masterPower && !cs.momentaryBlackoutHold && cs.activeGroups.movingHeads && dmxOn && cs.masterDimmer > 0.01;
+        const bright = getLedBrightMult(cal, cs);
+        ball.rotation.y = time * (on ? 0.55 + (cs.movementSpeed ?? 0.45) * 0.4 : 0.08) * (cal.invertPan ? -1 : 1) + cal.panOffset * 0.8;
+        ball.rotation.x = cal.tiltOffset * 0.25 * (cal.invertTilt ? -1 : 1);
         raysGroup.visible = on;
+        const thick = THREE.MathUtils.clamp((cs.beamZoom ?? 1.0) * (cal.beamThickness ?? 1.0), 0.4, 2.2);
+        raysGroup.scale.set(thick, thick, thick);
         _tmpCol.copy(_whiteHot).lerp(primary, 0.35).lerp(secondary, 0.2 * Math.sin(time * 2));
         rayMat.color.copy(_tmpCol);
-        rayMat.opacity = on ? Math.min(0.45, (0.18 + audio.high * 0.22) * cs.masterDimmer) : 0;
+        rayMat.opacity = on ? Math.min(0.6, (0.18 + audio.high * 0.22) * cs.masterDimmer * bright) : 0;
       };
       break;
     }
@@ -599,17 +783,21 @@ export function buildExpandedLightingFxInstance(
       disposables.push(pGeo, pMat);
 
       onUpdate = (time, _d, cs, audio) => {
+        const cal = resolveEffectiveCalibration(data, cs);
+        const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
         const fire =
           cs.masterPower &&
           !cs.momentaryBlackoutHold &&
+          dmxOn &&
           (cs.sparksBurst || cs.cryoBurst || cs.manualBlinderHold || audio.beatPulse > 0.42);
-        instMesh.visible = Boolean(cs.masterPower && !cs.momentaryBlackoutHold);
+        instMesh.visible = Boolean(cs.masterPower && !cs.momentaryBlackoutHold && dmxOn);
         if (!instMesh.visible) return;
         const boost = fire ? 1.35 : 0.78;
+        const spread = THREE.MathUtils.clamp(cal.beamThickness ?? 1.0, 0.4, 2.2);
         for (let i = 0; i < COUNT; i++) {
           const s = seeds[i];
           const age = (time * 0.9 * boost + s.phase) % 2.4;
-          const x = s.vx * age * 1.45 + Math.sin(time * 3.2 + i) * 0.25;
+          const x = (s.vx * age * 1.45 + Math.sin(time * 3.2 + i) * 0.25) * spread + cal.panOffset * 0.8;
           const y = 0.78 + age * 3.6 - age * age * 1.35;
           const z = 0.4 + s.vz * age * 1.85;
           _pos.set(x, Math.max(0.05, y), z);
@@ -657,29 +845,35 @@ export function buildExpandedLightingFxInstance(
         puffs.push(p);
       }
       onUpdate = (time, _d, cs, audio, primary) => {
-        const on = cs.masterPower && !cs.momentaryBlackoutHold && ((cs.hazeDensity ?? 0.42) > 0.08 || cs.cryoBurst);
+        const cal = resolveEffectiveCalibration(data, cs);
+        const dmxOn = cs.dmxGroups ? cs.dmxGroups[cal.dmxGroup] !== false : true;
+        const on = cs.masterPower && !cs.momentaryBlackoutHold && dmxOn && ((cs.hazeDensity ?? 0.42) > 0.08 || cs.cryoBurst);
+        const bright = getLedBrightMult(cal, cs);
         ledMat.emissive.setHex(on ? 0x38bdf8 : 0x000000);
-        ledMat.emissiveIntensity = on ? 1.4 : 0;
+        ledMat.emissiveIntensity = on ? 1.4 * bright : 0;
         const vis = Boolean(on);
+        const spread = THREE.MathUtils.clamp(cal.beamThickness ?? 1.0, 0.45, 2.2);
         for (let i = 0; i < puffs.length; i++) {
           puffs[i].visible = vis;
           if (!vis) continue;
           const age = (time * 0.42 + i / puffs.length) % 1.0;
           puffs[i].position.set(
-            Math.sin(i * 1.9 + time * 0.5) * age * 1.8,
+            Math.sin(i * 1.9 + time * 0.5) * age * 1.8 * spread + cal.panOffset * 0.8,
             0.14 + age * 0.16,
             0.65 + age * 3.8
           );
-          const sc = 0.65 + age * 1.45;
+          const sc = (0.65 + age * 1.45) * spread;
           puffs[i].scale.set(sc, 0.8 + age * 0.5, sc);
         }
         _tmpCol.setHex(0xe2e8f0).lerp(primary, 0.24);
         fogMat.color.copy(_tmpCol);
-        fogMat.opacity = on ? Math.min(0.36, 0.14 + (cs.hazeDensity ?? 0.4) * 0.22 + (cs.cryoBurst ? 0.12 : 0) + audio.bass * 0.05) : 0;
+        fogMat.opacity = on ? Math.min(0.45, (0.14 + (cs.hazeDensity ?? 0.4) * 0.22 + (cs.cryoBurst ? 0.12 : 0) + audio.bass * 0.05) * bright) : 0;
       };
       break;
     }
   }
+
+  root.userData.localSolidBox = computeSolidLocalBoxAccurate(root);
 
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const hitBox = new THREE.Mesh(SHARED_UNIT_BOX_GEO, hitMat);

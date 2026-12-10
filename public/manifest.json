@@ -10,6 +10,10 @@
   "orientation": "any",
   "background_color": "#05080f",
   "theme_color": "#05080f",
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
   "categories": ["entertainment", "music", "graphics", "productivity"],
   "icons": [
     {
@@ -29,6 +33,22 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/mobile-landing.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "CDBPRO Mobile Welcome & Quick Studio Launch"
+    },
+    {
+      "src": "/screenshots/desktop-stage.png",
+      "sizes": "1600x900",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "CDBPRO 3D Concert Stage, Lasers & Blinders Visualizer"
     }
   ]
 }

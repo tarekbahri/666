@@ -397,6 +397,43 @@ export function attachTouringSideHandles(
   }
 }
 
+const _boxVert = new THREE.Vector3();
+const _boxRelMat = new THREE.Matrix4();
+const _boxInvRoot = new THREE.Matrix4();
+
+function collectSolidMeshVertices(
+  obj: THREE.Object3D,
+  invRoot: THREE.Matrix4,
+  box: THREE.Box3
+): void {
+  if (obj.userData?.excludeFromBounds || obj.userData?.isCollider) return;
+  if (obj instanceof THREE.Mesh && obj.geometry) {
+    const pos = obj.geometry.attributes?.position;
+    if (pos && pos.count > 0) {
+      _boxRelMat.multiplyMatrices(invRoot, obj.matrixWorld);
+      for (let i = 0; i < pos.count; i++) {
+        _boxVert.fromBufferAttribute(pos, i).applyMatrix4(_boxRelMat);
+        box.expandByPoint(_boxVert);
+      }
+    }
+  }
+  const children = obj.children;
+  for (let i = 0; i < children.length; i++) {
+    collectSolidMeshVertices(children[i], invRoot, box);
+  }
+}
+
+export function computeSolidLocalBoxAccurate(root: THREE.Object3D): THREE.Box3 {
+  const box = new THREE.Box3();
+  root.updateMatrixWorld(true);
+  _boxInvRoot.copy(root.matrixWorld).invert();
+  collectSolidMeshVertices(root, _boxInvRoot, box);
+  if (box.isEmpty()) {
+    box.set(new THREE.Vector3(-0.25, 0, -0.25), new THREE.Vector3(0.25, 0.4, 0.25));
+  }
+  return box;
+}
+
 export {
   SHARED_ANODIZED_BLACK_MAT,
   SHARED_BRASS_MAT,

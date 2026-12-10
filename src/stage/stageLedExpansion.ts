@@ -12,6 +12,7 @@ import { createLedWallShaderMaterial, type VoxelBlockInstance } from './fixtureB
 import {
   attachRearNeutrikPanel,
   attachTouringSideHandles,
+  computeSolidLocalBoxAccurate,
   createBeveledChassisGeometry,
   SHARED_ANODIZED_BLACK_MAT,
   SHARED_BRUSHED_ALU_MAT,
@@ -360,7 +361,7 @@ export function buildExpandedLedScreenInstance(
     // 6. Rotated Diamond Rhombus LED Pod Screen
     case 'led_diamond_screen': {
       const s = 2.12;
-      const cy = 1.62;
+      const cy = 1.72;
       const scrMat = makeScreenMat(1.0);
       const grp = new THREE.Group();
       grp.position.set(0, cy, 0);
@@ -527,6 +528,8 @@ export function buildExpandedLedScreenInstance(
     }
   }
 
+  root.userData.localSolidBox = computeSolidLocalBoxAccurate(root);
+
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const hitBox = new THREE.Mesh(SHARED_UNIT_BOX_GEO, hitMat);
   hitBox.scale.set(dims.w, dims.h, dims.d);
@@ -612,7 +615,7 @@ export function buildExpandedStageDeckInstance(
       }
       // Twin diagonal steel stringers + vertical support legs + safety handrails
       for (const sx of [-w / 2 - 0.04, w / 2 + 0.04]) {
-        addPart(root, new THREE.BoxGeometry(0.06, 0.14, 2.25), SHARED_ALUMINUM_TRUSS_MAT, disposables, sx, 0.48, 0, 0.47, 0, 0);
+        addPart(root, new THREE.BoxGeometry(0.06, 0.14, 2.04), SHARED_ALUMINUM_TRUSS_MAT, disposables, sx, 0.55, 0, 0.47, 0, 0);
         addPart(root, new THREE.CylinderGeometry(0.028, 0.028, 0.96, 8), SHARED_STEEL_MAT, disposables, sx, 0.48, -totalD / 2 + 0.12);
         // Handrail balusters + sloped top rail
         addPart(root, new THREE.CylinderGeometry(0.02, 0.02, 0.96, 8), MAT_BRUSHED_TRIM, disposables, sx, 0.58, totalD / 2 - 0.15);
@@ -714,6 +717,8 @@ export function buildExpandedStageDeckInstance(
       break;
     }
   }
+
+  root.userData.localSolidBox = computeSolidLocalBoxAccurate(root);
 
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const hitBox = new THREE.Mesh(SHARED_UNIT_BOX_GEO, hitMat);

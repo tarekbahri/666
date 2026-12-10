@@ -308,9 +308,9 @@ export function getExpandedTrussLocalPorts(type: ExpandedTrussSubType): TrussPor
     case 'truss_diamond_frame':
       return [
         { pos: [0, 0.0, 0], normal: [0, -1, 0], kind: 'end' },
-        { pos: [0, 3.6, 0], normal: [0, 1, 0], kind: 'end' },
-        { pos: [-1.8, 1.8, 0], normal: [-1, 0, 0], kind: 'side' },
-        { pos: [1.8, 1.8, 0], normal: [1, 0, 0], kind: 'side' },
+        { pos: [0, 3.8, 0], normal: [0, 1, 0], kind: 'end' },
+        { pos: [-1.78, 2.02, 0], normal: [-1, 0, 0], kind: 'side' },
+        { pos: [1.78, 2.02, 0], normal: [1, 0, 0], kind: 'side' },
       ];
     case 'truss_pyramid_roof':
       return [
@@ -510,13 +510,13 @@ export function buildExpandedTrussTemplate(
       break;
     }
 
-    // 7. Diamond Portal Truss Frame (3.6m vertical 45° diamond centerpiece)
+    // 7. Diamond Portal Truss Frame (3.8m vertical 45° diamond centerpiece)
     case 'truss_diamond_frame': {
       const R = 1.78;
-      const cy = 1.85;
+      const cy = 2.02;
       const top = new THREE.Vector3(0, cy + R, 0);
       const right = new THREE.Vector3(R, cy, 0);
-      const bot = new THREE.Vector3(0, cy - R + 0.12, 0);
+      const bot = new THREE.Vector3(0, cy - R + 0.14, 0);
       const left = new THREE.Vector3(-R, cy, 0);
       addBoxTrussSpan(alu, steel, bot, right, 0.18, 0.18, 5, 0.026, 0.011);
       addBoxTrussSpan(alu, steel, right, top, 0.18, 0.18, 5, 0.026, 0.011);
@@ -528,8 +528,8 @@ export function buildExpandedTrussTemplate(
       }
       // Heavy grounded steel saddle base
       addBox(steel, 1.5, 0.08, 0.9, 0, 0.04, 0);
-      addStrut(dark, new THREE.Vector3(-0.62, 0.08, 0), new THREE.Vector3(-0.35, 0.52, 0), 0.032, 6);
-      addStrut(dark, new THREE.Vector3(0.62, 0.08, 0), new THREE.Vector3(0.35, 0.52, 0), 0.032, 6);
+      addStrut(dark, new THREE.Vector3(-0.62, 0.08, 0), new THREE.Vector3(-0.35, 0.56, 0), 0.032, 6);
+      addStrut(dark, new THREE.Vector3(0.62, 0.08, 0), new THREE.Vector3(0.35, 0.56, 0), 0.032, 6);
       break;
     }
 

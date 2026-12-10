@@ -9,6 +9,7 @@ import {
   SHARED_UNIT_BOX_GEO,
   SHARED_UNIT_WIRE_GEO,
 } from './sharedMaterials';
+import { computeSolidLocalBoxAccurate } from './hardwareReplicas';
 
 // Distinct realistic PBR scenic finishes (stone, wood, bronze, marble, lacquer, foliage, obsidian, gold)
 const MAT_BRONZE = new THREE.MeshStandardMaterial({
@@ -463,11 +464,14 @@ export function buildExpandedScenicInstance(
 
     // 4. Giant Glowing Quartz Crystal Cluster (faceted 6-sided translucent spires on basalt mound)
     case 'scenic_crystal_cluster': {
-      // Rugged terraced basalt rock base
-      addMesh(root, new THREE.DodecahedronGeometry(1.42, 0), MAT_BASALT, disposables, 0, 0.42, 0, 0.2, 0.5, 0.1);
+      // Rugged terraced basalt rock base (squashed along Y so base never clips below floor)
+      const mainMound = addMesh(root, new THREE.DodecahedronGeometry(1.42, 0), MAT_BASALT, disposables, 0, 0.56, 0, 0.14, 0.5, 0.08);
+      mainMound.scale.set(1.12, 0.34, 1.05);
       addMesh(root, new THREE.CylinderGeometry(1.55, 1.72, 0.46, 9), MAT_DARK_STONE, disposables, 0, 0.23, 0);
-      addMesh(root, new THREE.DodecahedronGeometry(0.75, 0), MAT_BASALT, disposables, -0.95, 0.4, 0.55, 0.5, 0.2, 0.3);
-      addMesh(root, new THREE.DodecahedronGeometry(0.68, 0), MAT_BASALT, disposables, 0.92, 0.38, -0.45, 0.1, 0.9, 0.4);
+      const rockL = addMesh(root, new THREE.DodecahedronGeometry(0.75, 0), MAT_BASALT, disposables, -0.95, 0.44, 0.55, 0.2, 0.2, 0.15);
+      rockL.scale.set(1.05, 0.46, 1.0);
+      const rockR = addMesh(root, new THREE.DodecahedronGeometry(0.68, 0), MAT_BASALT, disposables, 0.92, 0.42, -0.45, 0.1, 0.9, 0.18);
+      rockR.scale.set(1.05, 0.46, 1.0);
 
       const crystalSpecs = [
         { x: 0, z: 0, r: 0.44, h: 3.6, rx: 0.04, rz: -0.05 },
@@ -497,7 +501,7 @@ export function buildExpandedScenicInstance(
         disposables.push(m);
         crysMats.push(m);
         const grp = new THREE.Group();
-        grp.position.set(sp.x, 0.38, sp.z);
+        grp.position.set(sp.x, 0.46, sp.z);
         grp.rotation.set(sp.rx, i * 0.7, sp.rz);
         root.add(grp);
         // Hexagonal prism shaft + faceted pyramid tip
@@ -866,16 +870,16 @@ export function buildExpandedScenicInstance(
 
     // 12. Kinetic Peacock LED Fan (13 articulated sunburst ribs with synchronized color wave)
     case 'scenic_kinetic_fan': {
-      addMesh(root, new THREE.BoxGeometry(2.1, 0.32, 0.92), SHARED_DARK_MAT, disposables, 0, 0.16, 0);
-      addMesh(root, new THREE.CylinderGeometry(0.55, 0.65, 0.42, 16), MAT_AGED_GOLD, disposables, 0, 0.52, 0, Math.PI / 2, 0, 0);
+      addMesh(root, new THREE.BoxGeometry(2.1, 0.36, 0.92), SHARED_DARK_MAT, disposables, 0, 0.18, 0);
+      addMesh(root, new THREE.CylinderGeometry(0.55, 0.65, 0.42, 16), MAT_AGED_GOLD, disposables, 0, 0.76, 0, Math.PI / 2, 0, 0);
       const bladeCount = 13;
       const bladeGroups: THREE.Group[] = [];
       const bladeMats: THREE.MeshStandardMaterial[] = [];
       for (let i = 0; i < bladeCount; i++) {
         const t = (i / (bladeCount - 1)) * 2 - 1;
         const bg = new THREE.Group();
-        bg.position.set(0, 0.54, (i % 2 === 0 ? 0.05 : -0.05));
-        bg.rotation.z = -t * 1.28;
+        bg.position.set(0, 0.78, (i % 2 === 0 ? 0.05 : -0.05));
+        bg.rotation.z = -t * 1.18;
         root.add(bg);
         const len = 2.65 - Math.abs(t) * 0.35;
         addMesh(bg, new THREE.BoxGeometry(0.14, len, 0.06), SHARED_ALUMINUM_TRUSS_MAT, disposables, 0, len / 2, 0);
@@ -1002,7 +1006,7 @@ export function buildExpandedScenicInstance(
         const a = (s / 5) * Math.PI * 2;
         addMesh(root, new THREE.CylinderGeometry(0.16, 0.34, 3.1, 8), MAT_BARK, disposables, Math.cos(a) * 0.24, 1.68, Math.sin(a) * 0.24, Math.sin(a) * 0.08, a, -Math.cos(a) * 0.08);
         // Spreading ground roots
-        addMesh(root, new THREE.CylinderGeometry(0.12, 0.22, 1.35, 7), MAT_BARK, disposables, Math.cos(a) * 0.85, 0.36, Math.sin(a) * 0.85, Math.sin(a) * 1.15, 0, -Math.cos(a) * 1.15);
+        addMesh(root, new THREE.CylinderGeometry(0.12, 0.22, 1.15, 7), MAT_BARK, disposables, Math.cos(a) * 0.85, 0.48, Math.sin(a) * 0.85, Math.sin(a) * 1.15, 0, -Math.cos(a) * 1.15);
       }
       // 7 sweeping gnarled boughs radiating into wide flattened layered organic foliage canopy
       const veinMat = makeEmissiveMat(0xfde68a, disposables, 0.22, 0.12);
@@ -1058,6 +1062,8 @@ export function buildExpandedScenicInstance(
       break;
     }
   }
+
+  root.userData.localSolidBox = computeSolidLocalBoxAccurate(root);
 
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const hitBox = new THREE.Mesh(SHARED_UNIT_BOX_GEO, hitMat);

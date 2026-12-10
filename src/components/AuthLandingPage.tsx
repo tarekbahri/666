@@ -2,13 +2,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ChevronRight,
+  Download,
   Maximize2,
   MessageSquarePlus,
+  Share,
+  ShieldCheck,
+  X,
 } from 'lucide-react';
 import promoHardwareImg from '../assets/images/promo_hardware_dj_rig_1796579951259.jpg';
 import promoLedWallsImg from '../assets/images/promo_led_video_walls_1796581198218.jpg';
 import promoTimecodeImg from '../assets/images/promo_timecode_previs_1796579951656.jpg';
 import promoSunsetLagoonImg from '../assets/images/promo_sunset_lagoon_1796432520181.jpg';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useI18n } from '../i18n/I18nContext';
 import { SUPPORTED_LANGUAGES } from '../i18n/translations';
 import { APP_THEMES, getAppTheme, type AppThemeId } from '../theme/appTheme';
@@ -24,10 +29,12 @@ import {
   PROMO_SCENE_DURATION_MS,
   useLandingBgmState,
 } from './LandingPromoReel';
+import { PrivacyPolicyModal } from './PrivacyPolicyModal';
 
 interface AuthLandingPageProps {
   appTheme: AppThemeId;
   announcement: string;
+  supportEmail?: string;
   onChangeAppTheme: (theme: AppThemeId) => void;
   onLaunchStudio: (initialMode?: AppMode) => void;
   onOpenFeedback: () => void;
@@ -46,6 +53,7 @@ const HERO_SCENE_COUNT = 6;
 export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
   appTheme,
   announcement,
+  supportEmail,
   onChangeAppTheme,
   onLaunchStudio,
   onOpenFeedback,
@@ -53,6 +61,7 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
 }) => {
   const { language, setLanguage } = useI18n();
   const bgmState = useLandingBgmState();
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
   const copy = LANDING_COPY[language] ?? LANDING_COPY.en;
   const theme = getAppTheme(appTheme);
@@ -65,6 +74,36 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
   const [theaterOpen, setTheaterOpen] = useState(false);
   const [theaterStartIndex, setTheaterStartIndex] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [iosGuideOpen, setIosGuideOpen] = useState(false);
+
+  const privacyLabel =
+    language === 'ar'
+      ? 'الخصوصية'
+      : language === 'fr'
+      ? 'Confidentialité'
+      : language === 'de'
+      ? 'Datenschutz'
+      : 'Privacy Policy';
+
+  const installAppLabel =
+    language === 'ar'
+      ? 'تثبيت التطبيق'
+      : language === 'fr'
+      ? 'Installer l’app'
+      : language === 'de'
+      ? 'App installieren'
+      : 'Install App';
+
+  const canPromptInstall = !isInstalled && (isInstallable || isIOS);
+
+  const handleInstallAction = () => {
+    if (isInstallable) {
+      void install();
+    } else if (isIOS) {
+      setIosGuideOpen(true);
+    }
+  };
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -134,7 +173,7 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
           borderColor,
         }}
       >
-        <div className="max-w-7xl mx-auto h-14 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 lg:gap-8">
+        <div className="max-w-7xl mx-auto h-14 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           {/* Zone 1: Single-line Brand Wordmark (supports triple-click secret admin trigger) */}
           <button
             type="button"
@@ -144,7 +183,7 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
               onLogoTap();
             }}
             dir="ltr"
-            className={`font-display text-xl font-bold tracking-wider whitespace-nowrap shrink-0 cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-offset-4 rounded ${headingText}`}
+            className={`font-display text-lg sm:text-xl font-bold tracking-wider whitespace-nowrap shrink-0 cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-offset-4 rounded ${headingText}`}
           >
             CDB<span style={{ color: theme.accentHex }}>PRO</span>
           </button>
@@ -185,7 +224,7 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
           </nav>
 
           {/* Zone 3: Language Switcher + Primary Direct Launch CTA */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 min-w-0">
             <div
               role="group"
               aria-label="Language"
@@ -202,7 +241,7 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
                     onClick={() => setLanguage(item.code)}
                     aria-pressed={active}
                     aria-label={item.nativeName}
-                    className={`px-2 h-7 rounded-md text-[11px] font-display font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-1.5 sm:px-2 h-7 rounded-md text-[10px] sm:text-[11px] font-display font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       active
                         ? ''
                         : isLight
@@ -223,15 +262,16 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
 
             <button
               type="button"
+              data-testid="header-launch-studio-btn"
               data-bgm-suppress-unlock="true"
               onClick={() => onLaunchStudio('builder')}
-              className="hidden sm:inline-flex items-center justify-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-display font-bold transition-opacity hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 h-8 rounded-lg text-[11px] sm:text-xs font-display font-bold transition-opacity hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
               style={{
                 backgroundColor: theme.accentHex,
                 color: theme.accentFgHex,
               }}
             >
-              <span>{copy.navLaunchCta}</span>
+              <span className="max-w-[96px] sm:max-w-none truncate">{copy.navLaunchCta}</span>
               <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${isAr ? 'rotate-180' : ''}`} />
             </button>
           </div>
@@ -281,6 +321,42 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
                   <p className="text-sm sm:text-[15px] leading-relaxed max-w-2xl text-slate-200/90">
                     {copy.heroSubtitle}
                   </p>
+
+                  {/* Above-the-fold Mobile Primary Launch CTA */}
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1 lg:hidden">
+                    <button
+                      type="button"
+                      data-testid="mobile-hero-launch-btn"
+                      data-bgm-suppress-unlock="true"
+                      onClick={() => onLaunchStudio('builder')}
+                      className="flex-1 min-w-[200px] h-11 px-5 rounded-lg font-display text-sm font-bold tracking-wide flex items-center justify-center gap-2 transition-opacity hover:opacity-92 active:scale-[0.99] cursor-pointer whitespace-nowrap shadow-lg"
+                      style={{
+                        backgroundColor: theme.accentHex,
+                        color: theme.accentFgHex,
+                      }}
+                    >
+                      <span>{copy.launchPrimaryCta}</span>
+                      <ArrowRight
+                        className={`w-4 h-4 shrink-0 ${isAr ? 'rotate-180' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    {canPromptInstall && (
+                      <button
+                        type="button"
+                        data-testid="mobile-install-app-btn"
+                        onClick={handleInstallAction}
+                        className="h-11 px-3.5 rounded-lg border border-white/25 bg-black/55 hover:bg-black/75 text-white text-xs font-display font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      >
+                        {isIOS && !isInstallable ? (
+                          <Share className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>{installAppLabel}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Focused Widescreen Promo Reel Frame */}
@@ -456,7 +532,7 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
                     </div>
                   </div>
 
-                  {/* Quiet unboxed footnote + subtle contact trigger */}
+                  {/* Quiet unboxed footnote + subtle contact / install controls */}
                   <div
                     className="pt-4 border-t flex flex-col items-center gap-2 text-center"
                     style={{ borderColor: subtleBorder }}
@@ -464,18 +540,36 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
                     <p className={`text-[11px] leading-relaxed ${mutedText}`}>
                       {copy.launchFootnote}
                     </p>
-                    <button
-                      type="button"
-                      onClick={onOpenFeedback}
-                      className={`inline-flex items-center gap-1.5 text-xs font-medium underline underline-offset-4 transition-colors cursor-pointer ${
-                        isLight
-                          ? 'text-slate-600 hover:text-slate-950'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>{copy.footerContactCta}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center justify-center gap-4">
+                      <button
+                        type="button"
+                        onClick={onOpenFeedback}
+                        className={`inline-flex items-center gap-1.5 text-xs font-medium underline underline-offset-4 transition-colors cursor-pointer ${
+                          isLight
+                            ? 'text-slate-600 hover:text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{copy.footerContactCta}</span>
+                      </button>
+                      {canPromptInstall && (
+                        <button
+                          type="button"
+                          data-testid="card-install-app-btn"
+                          onClick={handleInstallAction}
+                          className="inline-flex items-center gap-1.5 text-xs font-display font-bold underline underline-offset-4 transition-opacity hover:opacity-85 cursor-pointer"
+                          style={{ color: theme.accentHex }}
+                        >
+                          {isIOS && !isInstallable ? (
+                            <Share className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                          <span>{installAppLabel}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -680,16 +774,18 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
         </section>
       </main>
 
-      {/* Quiet Studio Footer */}
+      {/* Quiet Studio Footer (padded below on mobile so corner lock & audio buttons never overlap links) */}
       <footer
-        className="border-t py-8 safe-area-bottom"
+        className="border-t pt-8 pb-16 sm:py-8 safe-area-bottom"
         style={{
           backgroundColor: theme.panelHex,
           borderColor,
         }}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 ps-12 pe-14 sm:px-8">
-          <div className={`text-xs ${mutedText}`}>{copy.footerRights}</div>
+        <div className="max-w-7xl mx-auto px-12 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className={`text-xs text-center sm:text-start ${mutedText}`}>
+            {copy.footerRights}
+          </div>
 
           {/* 5 Studio Theme Swatches */}
           <div
@@ -721,7 +817,16 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
             })}
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            <button
+              type="button"
+              data-testid="footer-privacy-btn"
+              onClick={() => setPrivacyOpen(true)}
+              className={`inline-flex items-center gap-1 text-xs font-medium hover:underline underline-offset-4 cursor-pointer whitespace-nowrap ${mutedText}`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{privacyLabel}</span>
+            </button>
             <button
               type="button"
               onClick={onOpenFeedback}
@@ -756,6 +861,56 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
           onLaunchStudio('builder');
         }}
       />
+
+      <PrivacyPolicyModal
+        open={privacyOpen}
+        onClose={() => setPrivacyOpen(false)}
+        appTheme={appTheme}
+        supportEmail={supportEmail}
+      />
+
+      {iosGuideOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setIosGuideOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-[#0d1018] border border-cyan-400/35 p-5 shadow-2xl text-slate-100"
+          >
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-display text-base font-bold text-white">
+                {installAppLabel}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIosGuideOpen(false)}
+                className="p-1 rounded-lg bg-white/8 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {language === 'ar'
+                ? 'اضغط على زر المشاركة في متصفح Safari ثم اختر "إضافة إلى الشاشة الرئيسية" لفتح التطبيق بوضع ملء الشاشة.'
+                : 'Tap Share in Safari, then choose "Add to Home Screen" to launch CDBPRO in full-screen standalone mode.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setIosGuideOpen(false)}
+              className="mt-4 w-full py-2 rounded-lg font-display text-xs font-bold cursor-pointer"
+              style={{
+                backgroundColor: theme.accentHex,
+                color: theme.accentFgHex,
+              }}
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

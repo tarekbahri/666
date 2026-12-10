@@ -1,9 +1,12 @@
 import JSZip from 'jszip';
 
-const srcModules = import.meta.glob('/src/**/*.{ts,tsx,css,json}', {
-  query: '?raw',
-  import: 'default',
-}) as Record<string, () => Promise<string>>;
+const srcModules = import.meta.glob(
+  ['/src/**/*.{ts,tsx,css,json}', '!/src/**/*.test.*'],
+  {
+    query: '?raw',
+    import: 'default',
+  }
+) as Record<string, () => Promise<string>>;
 
 const rootModules = import.meta.glob(
   [

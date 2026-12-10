@@ -1384,6 +1384,7 @@ export function getDefaultDmxGroup(type: BlockType): DmxGroupId {
   if (
     type === 'beam_mover' ||
     type === 'wash_mover' ||
+    type === 'blinder' ||
     type === 'gyro_orb_mover' ||
     isPixelBarType(type) ||
     isHybridStrobeType(type) ||

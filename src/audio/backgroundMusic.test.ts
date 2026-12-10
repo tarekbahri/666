@@ -15,9 +15,9 @@ import {
   shouldShowLandingMusic,
 } from './backgroundMusic';
 
-test('background music constants point directly to /music.mp3 with fallback at 0.4 volume', () => {
+test('background music constants point directly to /music.mp3 at 0.4 volume', () => {
   assert.equal(BACKGROUND_MUSIC_SRC, '/music.mp3');
-  assert.equal(BACKGROUND_MUSIC_FALLBACK_SRC, '/song/milytary.mp3');
+  assert.equal(BACKGROUND_MUSIC_FALLBACK_SRC, '/music.mp3');
   assert.equal(BACKGROUND_MUSIC_VOLUME, 0.4);
 });
 

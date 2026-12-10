@@ -388,7 +388,9 @@ export const BackgroundMusicPlayer: React.FC<BackgroundMusicPlayerProps> = ({
         data-testid="bgm-audio"
       >
         <source src={BACKGROUND_MUSIC_SRC} type="audio/mpeg" />
-        <source src={BACKGROUND_MUSIC_FALLBACK_SRC} type="audio/mpeg" />
+        {BACKGROUND_MUSIC_FALLBACK_SRC !== BACKGROUND_MUSIC_SRC && (
+          <source src={BACKGROUND_MUSIC_FALLBACK_SRC} type="audio/mpeg" />
+        )}
       </audio>
 
       {active && (

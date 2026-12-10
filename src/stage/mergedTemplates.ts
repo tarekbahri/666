@@ -1223,7 +1223,7 @@ export function getOrBuildBatchedTemplate(data: VoxelBlock): BatchedBlockTemplat
     const darkGeos: THREE.BufferGeometry[] = [];
     const aluGeos: THREE.BufferGeometry[] = [];
     const ledGeos: THREE.BufferGeometry[] = [];
-    const wMat = new THREE.Matrix4().makeRotationX(-0.45).setPosition(0, 0.19, 0);
+    const wMat = new THREE.Matrix4().makeRotationX(-0.45).setPosition(0, 0.275, 0);
     polyGeos.push(prepareGeo(new THREE.BoxGeometry(0.76, 0.34, 0.54), wMat));
     const gMat = new THREE.Matrix4().makeTranslation(0, 0.172, 0).premultiply(wMat);
     grilleGeos.push(prepareGeo(new THREE.BoxGeometry(0.68, 0.036, 0.46), gMat));

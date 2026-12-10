@@ -257,6 +257,28 @@ async function startServer(): Promise<void> {
     res.status(404).json({ ok: false, error: 'not_found' });
   });
 
+  // Serve promo screenshot kit (gallery HTML, PNGs, and ZIP archive) directly before SPA fallback
+  const distPromoKitDir = path.resolve(__dirname, 'dist', 'promo-kit');
+  const publicPromoKitDir = path.resolve(__dirname, 'public', 'promo-kit');
+  const promoKitDir =
+    IS_PROD && fs.existsSync(distPromoKitDir) ? distPromoKitDir : publicPromoKitDir;
+  app.use(
+    '/promo-kit',
+    express.static(promoKitDir, {
+      index: 'index.html',
+      dotfiles: 'ignore',
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.zip')) {
+          res.setHeader('Content-Type', 'application/zip');
+          res.setHeader(
+            'Content-Disposition',
+            `attachment; filename="${path.basename(filePath)}"`
+          );
+        }
+      },
+    })
+  );
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
